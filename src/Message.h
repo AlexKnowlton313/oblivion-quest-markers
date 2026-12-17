@@ -77,6 +77,15 @@ namespace Message
 		return 0;
 	}
 
+	// The message box breaks lines by itself, but not always at the same width. Break them here
+	// instead, the same as on the map, and keep the box from doing it: it can't at these spaces.
+	inline std::wstring Lines(const std::wstring& a_objective)
+	{
+		auto text = Objective::Wrap(a_objective);
+		std::ranges::replace(text, L' ', L'\xA0');
+		return text;
+	}
+
 	inline void Replace(UE::FText& a_text, const UE::FText& a_with)
 	{
 		std::destroy_at(&a_text);
@@ -95,8 +104,8 @@ namespace Message
 		}
 
 		const auto objective = Settings::switchObjective ? Objective::Text(static_cast<float>(quest)) : std::wstring{};
-		if (!objective.empty()) {  // the message box breaks long lines itself
-			Replace(a_notice->text, UE::FText::FromString(UE::FString{ (title + L"\n" + objective).c_str() }));
+		if (!objective.empty()) {
+			Replace(a_notice->text, UE::FText::FromString(UE::FString{ (title + L"\n" + Lines(objective)).c_str() }));
 		}
 		a_notice->seconds = kSeconds;
 
