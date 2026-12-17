@@ -12,19 +12,44 @@ namespace Objective
 {
 	constexpr REL::ID     kTranslate{ 308066 };  // std::string (key or text) -> FText, as every menu does it
 	constexpr std::size_t kMaxLength = 140;
-	constexpr std::size_t kLineLength = 46;
+	constexpr std::size_t kLineLength = 64;  // nearly every objective fits on one line
 
 	inline std::mutex                           lock;
 	inline std::unordered_map<const void*, int> numbers;  // quest -> its number, for as long as the game runs
 	inline std::vector<std::string>             entries;  // journal text by quest number
+	inline std::vector<const void*>             quests;   // quest by its number
+
+	inline std::atomic<int> tracked{ 0 };  // the active quest's number, or 0
+
+	// Call with the lock held.
+	inline int NumberLocked(const void* a_quest)
+	{
+		const auto number = numbers.try_emplace(a_quest, static_cast<int>(numbers.size()) + 1).first->second;
+		const auto size = (std::max)(entries.size(), static_cast<std::size_t>(number) + 1);
+		entries.resize(size);
+		quests.resize(size);
+		quests[number] = a_quest;
+		return number;
+	}
+
+	inline int Number(const void* a_quest)
+	{
+		const std::scoped_lock guard{ lock };
+		return a_quest ? NumberLocked(a_quest) : 0;
+	}
 
 	inline float Remember(const void* a_quest, std::string a_text)
 	{
 		const std::scoped_lock guard{ lock };
-		const auto             number = numbers.try_emplace(a_quest, static_cast<int>(numbers.size()) + 1).first->second;
-		entries.resize((std::max)(entries.size(), static_cast<std::size_t>(number) + 1));
+		const auto             number = NumberLocked(a_quest);
 		entries[number] = std::move(a_text);
 		return static_cast<float>(number);
+	}
+
+	inline const void* Quest(std::int32_t a_number)
+	{
+		const std::scoped_lock guard{ lock };
+		return a_number > 0 && static_cast<std::size_t>(a_number) < quests.size() ? quests[a_number] : nullptr;
 	}
 
 	inline std::wstring Translate(const std::string& a_text)
@@ -67,14 +92,15 @@ namespace Objective
 		return L"\x2026" + text.substr(start == std::wstring::npos ? text.size() - kMaxLength : start + 1);
 	}
 
-	inline std::wstring WrapAt(const std::wstring& a_text, std::size_t a_width)
+	// Fill each line before starting the next.
+	inline std::wstring Wrap(const std::wstring& a_text)
 	{
 		std::wstring result;
 		std::size_t  column = 0;
 		for (std::size_t i = 0; i < a_text.size();) {
 			const auto end = (std::min)(a_text.find(L' ', i), a_text.size());
 			const auto length = end - i;
-			if (column && column + 1 + length > a_width) {
+			if (column && column + 1 + length > kLineLength) {
 				result += L'\n';
 				column = 0;
 			} else if (column) {
@@ -86,26 +112,6 @@ namespace Objective
 			i = end + 1;
 		}
 		return result;
-	}
-
-	// As few lines as possible, then as even as possible, so no single word is left over.
-	inline std::wstring Wrap(const std::wstring& a_text)
-	{
-		const auto lines = [](const std::wstring& a_wrapped) { return std::ranges::count(a_wrapped, L'\n'); };
-
-		auto       best = WrapAt(a_text, kLineLength);
-		const auto wanted = lines(best);
-		if (wanted == 0) {
-			return best;
-		}
-		for (auto width = kLineLength - 1; width > 10; --width) {
-			auto narrower = WrapAt(a_text, width);
-			if (lines(narrower) != wanted) {
-				break;
-			}
-			best = std::move(narrower);
-		}
-		return best;
 	}
 
 	inline const Short* Find(std::string_view a_key)
@@ -149,7 +155,7 @@ namespace Objective
 		return first == std::string_view::npos ? std::string_view{} : a_text.substr(first, a_text.find_last_not_of(space) - first + 1);
 	}
 
-	// For the label of the quest with this number; empty if there's nothing to show.
+	// The objective of the quest with this number, on one line; empty if there's nothing to show.
 	inline std::wstring Text(float a_number)
 	{
 		std::string entry;
@@ -181,8 +187,8 @@ namespace Objective
 			log("found by its key");
 		}
 		if (known) {
-			return Wrap(std::wstring(known->objective.begin(), known->objective.end()));
+			return std::wstring(known->objective.begin(), known->objective.end());
 		}
-		return text.starts_with(L"LOC_") || text.starts_with(L"[NL]") ? std::wstring{} : Wrap(Shorten(text));
+		return text.starts_with(L"LOC_") || text.starts_with(L"[NL]") ? std::wstring{} : Shorten(text);
 	}
 }

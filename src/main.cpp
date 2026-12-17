@@ -2,10 +2,26 @@
 //
 // The map screens call PlayerCharacter::GetQuestTargets() and draw one quest icon per entry.
 // This plugin redirects only those two calls (world map, local map) to a list of its own.
-// The player's active quest and own target list are never changed, so the compass and
-// the game's quest logic behave as before.
+// The player's own target list is never changed, so the compass still points only to the
+// tracked quest and the game's quest logic behaves as before. The active quest changes only
+// when the player clicks a quest marker or presses a key for it, through the function the
+// journal uses. The compass also shows quest names and, if wanted, the other quests; for that
+// its own call to GetQuestTargets() is redirected too. See Compass.h, and Settings.h for what
+// can be turned off.
 
+#include "Compass.h"
 #include "Hover.h"
+#include "Message.h"
+#include "Settings.h"
+
+extern "C"
+{
+	__declspec(dllimport) short __stdcall         GetAsyncKeyState(int);
+	__declspec(dllimport) void* __stdcall         GetForegroundWindow();
+	__declspec(dllimport) unsigned long __stdcall GetWindowThreadProcessId(void*, unsigned long*);
+	__declspec(dllimport) unsigned long __stdcall GetCurrentProcessId();
+}
+#pragma comment(lib, "user32.lib")
 
 namespace
 {
@@ -34,6 +50,26 @@ namespace
 	constexpr std::size_t kTargetRefCall = 0xC7F;  // looks up the target being drawn
 	constexpr std::size_t kAddIconCall = 0x1056;   // adds the finished icon to the list
 	constexpr std::size_t kGrowIconsCall = 0x1073;  // same, when the list has to grow
+
+	// The same steps in the local map's loop
+	constexpr std::size_t kLocalTargetRefCall = 0x920;  // skipped for a target behind a door
+	constexpr std::size_t kLocalPositionCall = 0x937;   // asks the target, or the door to it, where it is
+	constexpr std::size_t kLocalAddIconCall = 0xA71;
+	constexpr std::size_t kLocalGrowIconsCall = 0xA8E;
+	constexpr std::size_t kPositionFunction = 0x318;    // in the virtual table of every object in the world
+	constexpr std::size_t kTargetDoor = 0x20;           // TESQuestTarget -> the door that leads to it
+
+	// Clicking a quest in the journal, and what that does
+	constexpr REL::ID     kQuestClicked{ 405134 };     // receives the click from the interface
+	constexpr std::size_t kClickRowCall = 0x52;
+	constexpr REL::ID     kClickRow{ 404946 };         // (menu, row in the journal's list)
+	constexpr REL::ID     kSetActiveQuest{ 406946 };   // (player, quest)
+	constexpr REL::ID     kUpdateQuestPanel{ 404981 };  // (menu): the active quest shown on the map
+	constexpr REL::ID     kGetViewModel{ 106040 };
+	constexpr REL::ID     kShowMessage{ 405109 };  // (text, seconds, picture, sound)
+	constexpr std::size_t kViewModelCall = 0x2A;       // in kReceiveIcons
+	constexpr std::size_t kQuestFlags = 0x78;
+	constexpr std::uint8_t kQuestCompleted = 2;
 
 	constexpr std::size_t kIconKeyCall = 0x14C;     // in kReceiveIcons: makes the widget's internal name
 
@@ -71,6 +107,8 @@ namespace
 
 	std::unordered_map<const void*, RE::TESQuest*> questOf;  // target -> its quest
 	const void*                                    drawing{ nullptr };
+	const Node*                                    upcoming{ nullptr };  // local map: the targets it has yet to draw
+	const void*                                    lookedUp{ nullptr };  // local map: the target it just looked up
 	std::set<std::wstring, std::less<>>            titles;  // every title we've put on an icon
 	std::mutex                                     titlesLock;
 
@@ -80,23 +118,25 @@ namespace
 		return *reinterpret_cast<const T*>(static_cast<const std::byte*>(a_base) + a_offset);
 	}
 
-	void* BuildCombinedList(RE::PlayerCharacter* a_player, std::string_view a_map)
+	void* BuildCombinedList(RE::PlayerCharacter* a_player, std::string_view a_map, bool a_all)
 	{
 		static REL::Relocation<BuildTargets_t*> build{ kBuildQuestTargets };
 		const auto                              start = std::chrono::steady_clock::now();
 
-		// Every quest with a journal entry, the active one first.
+		// The active quest first, then every other quest with a journal entry if wanted.
 		std::vector<RE::TESQuest*> quests;
 		if (a_player->activeQuest) {
 			quests.push_back(a_player->activeQuest);
 		}
 		std::size_t entries = 0;
-		for (auto node = reinterpret_cast<const Node*>(&a_player->listQuestLog); node && entries < kMaxLog; node = node->next, ++entries) {
+		for (auto node = reinterpret_cast<const Node*>(&a_player->listQuestLog); a_all && node && entries < kMaxLog; node = node->next, ++entries) {
 			const auto quest = node->item ? ReadAt<RE::TESQuest*>(node->item, kStageItemQuest) : nullptr;
 			if (quest && std::ranges::find(quests, quest) == quests.end()) {
 				quests.push_back(quest);
 			}
 		}
+
+		Objective::tracked = Objective::Number(a_player->activeQuest);
 
 		std::vector<void*> targets;
 		questOf.clear();
@@ -116,7 +156,7 @@ namespace
 					++found;
 				}
 			}
-			if (found) {
+			if (found || quest == a_player->activeQuest) {
 				const auto id = reinterpret_cast<const char* const*>(&quest->formEditorID);
 				details += std::format("\n      {}{} stage {}: {} marker(s)", *id ? *id : "?", quest == a_player->activeQuest ? " [active]" : "", quest->currentStage, found);
 			}
@@ -127,7 +167,8 @@ namespace
 			combined[i] = { targets[i], i + 1 < targets.size() ? &combined[i + 1] : nullptr };
 		}
 
-		static std::string last;
+		static std::map<std::string, std::string, std::less<>> lastOf;
+		auto&                                                  last = lastOf[std::string{ a_map }];
 		if (details != last) {
 			const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 			REX::INFO("{}: {} journal entries, {} quests, {} markers, {:.1f} ms{}", a_map, entries, quests.size(), targets.size(), ms, details);
@@ -136,19 +177,25 @@ namespace
 		return combined;
 	}
 
-	void* GetTargetsFor(RE::PlayerCharacter* a_player, std::string_view a_map)
+	void* GetTargetsFor(RE::PlayerCharacter* a_player, std::string_view a_map, bool a_all)
 	{
 		static REL::Relocation<GetTargets_t*> original{ kGetQuestTargets };
 		const auto                            own = original(a_player);
 		if (!a_player) {
 			return own;
 		}
-		const auto list = BuildCombinedList(a_player, a_map);
+		const auto list = BuildCombinedList(a_player, a_map, a_all);
 		return list ? list : own;
 	}
 
-	void* WorldMapTargets(RE::PlayerCharacter* a_player) { return GetTargetsFor(a_player, "world map"); }
-	void* LocalMapTargets(RE::PlayerCharacter* a_player) { return GetTargetsFor(a_player, "local map"); }
+	void* WorldMapTargets(RE::PlayerCharacter* a_player) { return GetTargetsFor(a_player, "world map", Settings::worldMapQuests); }
+	void* LocalMapTargets(RE::PlayerCharacter* a_player)
+	{
+		const auto list = GetTargetsFor(a_player, "local map", Settings::localMapQuests);
+		upcoming = list == combined ? combined : nullptr;
+		lookedUp = nullptr;
+		return list;
+	}
 
 	// ---- hover labels: name each quest icon after its quest, just before it's added
 	void* DrawingTarget(void* a_target, bool a_resolve)
@@ -156,6 +203,208 @@ namespace
 		static REL::Relocation<void*(void*, bool)> original{ kGetTargetRef };
 		drawing = a_target;
 		return original(a_target, a_resolve);
+	}
+
+	// ---- the compass, and switching quests with a key
+	struct HudQuest
+	{
+		RE::TESQuest*      quest;
+		std::vector<void*> targets;
+	};
+	std::vector<HudQuest> hudQuests;                   // every current quest, in the quest log's order
+	Node                  hudScratch{};                // filled and freed by the game's own function
+	Node                  hudCombined[kMaxTargets]{};  // ours; the HUD only reads it, also in its next update
+
+	std::string TitleOf(const RE::TESQuest* a_quest)
+	{
+		const auto title = a_quest ? ReadAt<const char*>(a_quest, kQuestTitle) : nullptr;
+		return title ? title : "";
+	}
+
+	// Finding a quest's targets takes a while, so look at one quest at a time, ten times a second.
+	void RefreshHudQuests(RE::PlayerCharacter* a_player)
+	{
+		static REL::Relocation<BuildTargets_t*> build{ kBuildQuestTargets };
+		static std::size_t                      next = 0;
+		static std::chrono::steady_clock::time_point last{};
+		const auto                              now = std::chrono::steady_clock::now();
+		if (now - last < std::chrono::milliseconds{ 100 }) {
+			return;
+		}
+		last = now;
+
+		std::vector<HudQuest> current;
+		std::size_t           entries = 0;
+		for (auto node = reinterpret_cast<const Node*>(&a_player->listQuestLog); node && entries < kMaxLog; node = node->next, ++entries) {
+			const auto quest = node->item ? ReadAt<RE::TESQuest*>(node->item, kStageItemQuest) : nullptr;
+			if (!quest || quest->GetFormType() != RE::FormType::Quest || (ReadAt<std::uint8_t>(quest, kQuestFlags) & kQuestCompleted) ||
+				std::ranges::find(current, quest, &HudQuest::quest) != current.end()) {
+				continue;
+			}
+			const auto known = std::ranges::find(hudQuests, quest, &HudQuest::quest);
+			current.push_back(known != hudQuests.end() ? *known : HudQuest{ quest, {} });
+		}
+		hudQuests = std::move(current);
+		if (hudQuests.empty()) {
+			return;
+		}
+
+		auto& item = hudQuests[next++ % hudQuests.size()];
+		item.targets.clear();
+		build(item.quest, &hudScratch);
+		for (auto node = &hudScratch; node && node->item && item.targets.size() < kMaxTargets; node = node->next) {
+			item.targets.push_back(node->item);
+		}
+	}
+
+	// What the compass points at for this target: the door to it, or the target itself.
+	const void* PlaceOf(void* a_target)
+	{
+		static REL::Relocation<void*(void*, bool)> getRef{ kGetTargetRef };
+		const auto                                 door = ReadAt<const void*>(a_target, kTargetDoor);
+		return door ? door : getRef(a_target, true);
+	}
+
+	bool IsGameInFront()
+	{
+		unsigned long process = 0;
+		GetWindowThreadProcessId(GetForegroundWindow(), &process);
+		return process == GetCurrentProcessId();
+	}
+
+	std::string LatestLogText(RE::TESQuest* a_quest);
+
+	// Track the next or previous quest that has a marker.
+	void SwitchQuest(RE::PlayerCharacter* a_player, int a_step)
+	{
+		std::vector<RE::TESQuest*> choices;
+		for (const auto& item : hudQuests) {
+			if (!item.targets.empty()) {
+				choices.push_back(item.quest);
+			}
+		}
+		if (choices.empty()) {
+			return;
+		}
+		const auto size = static_cast<int>(choices.size());
+		const auto it = std::ranges::find(choices, a_player->activeQuest);
+		const auto at = it != choices.end() ? static_cast<int>(it - choices.begin()) + a_step : (a_step > 0 ? 0 : size - 1);
+		const auto quest = choices[(at + size) % size];
+
+		static REL::Relocation<void(RE::PlayerCharacter*, const void*)>            setActive{ kSetActiveQuest };
+		static REL::Relocation<bool(const char*, float, const void*, const void*)> showMessage{ kShowMessage };
+		if (a_player->activeQuest != quest) {
+			setActive(a_player, quest);
+		}
+		Objective::Remember(quest, LatestLogText(quest));
+		Objective::tracked = Objective::Number(quest);
+		if (const auto title = ReadAt<const char*>(quest, kQuestTitle); Settings::switchMessage && title && *title) {
+			Message::Expect(title, Objective::tracked);
+			showMessage(title, 2.0f, nullptr, nullptr);
+		}
+		const auto id = ReadAt<const char*>(quest, offsetof(RE::TESQuest, formEditorID));
+		REX::INFO("key pressed; active quest is now {}", id ? id : "?");
+	}
+
+	void CheckKeys(RE::PlayerCharacter* a_player)
+	{
+		static bool nextWasDown = false;
+		static bool previousWasDown = false;
+		const auto  pressed = [](int a_key, bool& a_wasDown) {
+			const bool down = a_key && (GetAsyncKeyState(a_key) & 0x8000) != 0;
+			return !std::exchange(a_wasDown, down) && down;
+		};
+		const bool next = pressed(Settings::nextQuestKey, nextWasDown);
+		const bool previous = pressed(Settings::previousQuestKey, previousWasDown);
+		if ((!next && !previous) || !IsGameInFront()) {
+			return;
+		}
+		constexpr int kPlaying = 1;
+		const auto    ui = RE::InterfaceManager::GetInstance(false, true);
+		const int     mode = ui ? ui->menuMode : 0;
+		if (mode != kPlaying) {
+			REX::INFO("quest key ignored in a menu (mode {})", mode);
+			return;
+		}
+		SwitchQuest(a_player, next ? 1 : -1);
+	}
+
+	// The HUD asks for the active quest's targets to put them on the compass. It numbers the
+	// markers in the list's order, leaving out targets that aren't anywhere, so leave those out
+	// here, and note which quest each number stands for.
+	void* HudTargets(RE::PlayerCharacter* a_player)
+	{
+		static REL::Relocation<GetTargets_t*> original{ kGetQuestTargets };
+		const bool                            keys = Settings::nextQuestKey || Settings::previousQuestKey;
+		if (a_player && (keys || Settings::compassOtherQuests)) {
+			RefreshHudQuests(a_player);
+		}
+		if (a_player && keys) {
+			CheckKeys(a_player);
+		}
+		const auto own = original(a_player);
+		if (!a_player) {
+			return own;
+		}
+
+		Compass::Shown           shown;
+		std::vector<const void*> places;
+		std::size_t              count = 0;
+		hudCombined[0] = {};
+		const auto add = [&](void* a_target, const RE::TESQuest* a_quest, bool a_tracked) {
+			const auto place = count < kMaxTargets ? PlaceOf(a_target) : nullptr;
+			// Of several quests in one place only one name fits; the tracked quest comes first.
+			if (!place || (!a_tracked && std::ranges::find(places, place) != places.end())) {
+				return;
+			}
+			places.push_back(place);
+			hudCombined[count] = { a_target, nullptr };
+			if (count) {
+				hudCombined[count - 1].next = &hudCombined[count];
+			}
+			++count;
+			shown.titles.push_back(TitleOf(a_quest));
+			shown.tracked += a_tracked ? 1 : 0;
+		};
+		for (auto node = static_cast<const Node*>(own); node && node->item; node = node->next) {
+			add(node->item, a_player->activeQuest, true);
+		}
+		if (Settings::compassOtherQuests) {
+			for (const auto& item : hudQuests) {
+				if (item.quest != a_player->activeQuest) {
+					for (const auto target : item.targets) {
+						add(target, item.quest, false);
+					}
+				}
+			}
+		}
+		Compass::Show(std::move(shown));
+		return Settings::compassOtherQuests ? hudCombined : own;
+	}
+
+	// The local map looks up only targets in the same place as the player. For the others it goes
+	// straight to the door, and several quests can share one door, so the door alone doesn't tell
+	// which target is being drawn. The map draws them in order though, so keep our place in the list.
+	void* LocalTarget(void* a_target, bool a_resolve)
+	{
+		static REL::Relocation<void*(void*, bool)> original{ kGetTargetRef };
+		lookedUp = a_target;
+		return original(a_target, a_resolve);
+	}
+
+	void* LocalPosition(void* a_object)
+	{
+		const auto target = std::exchange(lookedUp, nullptr);
+		drawing = nullptr;
+		for (auto node = upcoming; node && node->item; node = node->next) {
+			if (target ? node->item == target : ReadAt<const void*>(node->item, kTargetDoor) == a_object) {
+				drawing = node->item;
+				upcoming = node->next;
+				break;
+			}
+		}
+		const auto functions = *static_cast<const std::byte* const*>(a_object);
+		return ReadAt<void* (*)(void*)>(functions, kPositionFunction)(a_object);
 	}
 
 	// A quest's newest journal entry. The game puts new entries first; go by date in case that changes.
@@ -234,6 +483,53 @@ namespace
 		return original(a_name, ours ? L"" : a_text, a_type);
 	}
 
+	// Interface side: note which map screen the icons are for, so a click can be sent through it.
+	void* ViewModel(void* a_holder)
+	{
+		static REL::Relocation<void*(void*)> original{ kGetViewModel };
+		const auto                           screen = original(a_holder);
+		Hover::mapScreen = static_cast<UE::UObject*>(screen);
+		return screen;
+	}
+
+	// Game side: a quest was clicked, in the journal or on one of our markers.
+	void ClickRow(void* a_menu, std::uint32_t a_row)
+	{
+		static REL::Relocation<void(void*, std::uint32_t)> original{ kClickRow };
+		const auto                                         number = static_cast<std::int64_t>(a_row) + 1 - Hover::kClickedQuest;  // the caller took one off
+		if (number <= 0 || number > 0xFFFF) {
+			original(a_menu, a_row);
+			return;
+		}
+
+		static REL::Relocation<void(RE::PlayerCharacter*, const void*)> setActive{ kSetActiveQuest };
+		static REL::Relocation<void(void*)>                             updatePanel{ kUpdateQuestPanel };
+		const auto                                                      player = RE::PlayerCharacter::GetSingleton();
+		if (number == Hover::kStopTracking) {
+			if (player && player->activeQuest) {
+				setActive(player, nullptr);
+			}
+			REX::INFO("no quest is active now");
+			return;
+		}
+		const auto quest = Objective::Quest(static_cast<std::int32_t>(number));
+		bool        current = false;
+		std::size_t entries = 0;
+		for (auto node = player && quest ? reinterpret_cast<const Node*>(&player->listQuestLog) : nullptr; node && !current && entries < kMaxLog; node = node->next, ++entries) {
+			current = node->item && ReadAt<const void*>(node->item, kStageItemQuest) == quest;
+		}
+		if (!current || (ReadAt<std::uint8_t>(quest, kQuestFlags) & kQuestCompleted)) {
+			REX::ERROR("the clicked marker's quest isn't a current one; nothing changed");
+			return;
+		}
+		if (player->activeQuest != quest) {
+			setActive(player, quest);
+			updatePanel(a_menu);
+		}
+		const auto id = ReadAt<const char*>(quest, offsetof(RE::TESQuest, formEditorID));
+		REX::INFO("active quest is now {}", id ? id : "?");
+	}
+
 	// Patch a call only if it's exactly the call we expect.
 	bool IsExpectedCall(std::uintptr_t a_site, REL::ID a_target)
 	{
@@ -242,9 +538,74 @@ namespace
 	}
 }
 
+namespace
+{
+	void InstallCompass()
+	{
+		REL::Relocation<std::uintptr_t> hud{ Compass::kUpdateHud, Compass::kHudTargetsCall };
+		REL::Relocation<std::uintptr_t> set{ Compass::kSetMarkers, Compass::kSetMarkersCall };
+		REL::Relocation<std::uintptr_t> setAsync{ Compass::kSetMarkersAsync, Compass::kSetMarkersAsyncCall };
+		if (!IsExpectedCall(hud.address(), kGetQuestTargets) || !IsExpectedCall(set.address(), Compass::kConvertMarkers) || !IsExpectedCall(setAsync.address(), Compass::kConvertMarkers)) {
+			REX::ERROR("compass code differs; it will show distances without quest names");
+			return;
+		}
+		REL::Relocation<std::uintptr_t> prepare{ Compass::kReceiveMarkers, Compass::kPrepareCall };
+		if (!IsExpectedCall(prepare.address(), Compass::kPrepare)) {
+			REX::ERROR("compass code differs; other quests won't be shown on it");
+			Settings::compassOtherQuests = false;
+		} else if (Settings::compassOtherQuests) {
+			prepare.write_call<5>(Compass::Prepare);
+		}
+		hud.write_call<5>(HudTargets);
+		set.write_call<5>(Compass::ConvertMarkers);
+		setAsync.write_call<5>(Compass::ConvertMarkers);
+		REX::INFO("compass quest names installed");
+	}
+}
+
+namespace
+{
+	void InstallMessages()
+	{
+		if (!Settings::switchMessage || (!Settings::nextQuestKey && !Settings::previousQuestKey)) {
+			return;
+		}
+		REL::Relocation<std::uintptr_t> add{ Message::kReceive, Message::kAddCall };
+		REL::Relocation<std::uintptr_t> timer{ Message::kStartTime, Message::kSetTimerCall };
+		if (!IsExpectedCall(add.address(), Message::kAdd) || !IsExpectedCall(timer.address(), Message::kSetTimer)) {
+			REX::ERROR("message code differs; quest switches show one after another, without the objective");
+			return;
+		}
+		add.write_call<5>(Message::Add);
+		timer.write_call<5>(Message::SetTimer);
+		REX::INFO("quest switch messages installed");
+	}
+
+	void InstallClicks()
+	{
+		if (!Settings::clickToTrack) {
+			return;
+		}
+		REL::Relocation<std::uintptr_t> row{ kQuestClicked, kClickRowCall };
+		REL::Relocation<std::uintptr_t> screen{ kReceiveIcons, kViewModelCall };
+		if (!IsExpectedCall(row.address(), kClickRow) || !IsExpectedCall(screen.address(), kGetViewModel)) {
+			REX::ERROR("quest click code differs; markers can't be clicked");
+			return;
+		}
+		row.write_call<5>(ClickRow);
+		screen.write_call<5>(ViewModel);
+		Hover::clickable = true;
+		REX::INFO("marker clicks installed");
+	}
+}
+
 OBSE_PLUGIN_LOAD(const OBSE::LoadInterface* a_obse)
 {
-	OBSE::Init(a_obse, { .trampoline = true, .trampolineSize = 128 });
+	OBSE::Init(a_obse, { .trampoline = true, .trampolineSize = 512 });
+
+	Settings::Load();
+	InstallCompass();
+	InstallMessages();
 
 	REL::Relocation<std::uintptr_t> world{ kRefreshWorldMap, kWorldMapCall };
 	REL::Relocation<std::uintptr_t> local{ kRefreshLocalMap, kLocalMapCall };
@@ -269,5 +630,21 @@ OBSE_PLUGIN_LOAD(const OBSE::LoadInterface* a_obse)
 	add.write_call<5>(AddIcon);
 	grow.write_call<5>(GrowIcons);
 	REX::INFO("hover titles installed");
+	InstallClicks();
+
+	REL::Relocation<std::uintptr_t> localTarget{ kRefreshLocalMap, kLocalTargetRefCall };
+	REL::Relocation<std::uintptr_t> localPosition{ kRefreshLocalMap, kLocalPositionCall };
+	REL::Relocation<std::uintptr_t> localAdd{ kRefreshLocalMap, kLocalAddIconCall };
+	REL::Relocation<std::uintptr_t> localGrow{ kRefreshLocalMap, kLocalGrowIconsCall };
+	constexpr std::array<std::uint8_t, 6> positionCall{ 0xFF, 0x92, 0x18, 0x03, 0x00, 0x00 };  // call [rdx+318h]
+	if (!IsExpectedCall(localTarget.address(), kGetTargetRef) || std::memcmp(reinterpret_cast<const void*>(localPosition.address()), positionCall.data(), positionCall.size()) != 0 || !IsExpectedCall(localAdd.address(), kAddIcon) || !IsExpectedCall(localGrow.address(), kGrowIcons)) {
+		REX::ERROR("local map code differs; its markers will show without titles");
+		return true;
+	}
+	localTarget.write_call<5>(LocalTarget);
+	localPosition.write_call<6>(LocalPosition);
+	localAdd.write_call<5>(AddIcon);
+	localGrow.write_call<5>(GrowIcons);
+	REX::INFO("local map hover titles installed");
 	return true;
 }
