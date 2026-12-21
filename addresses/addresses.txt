@@ -15,21 +15,31 @@
 404993  fn  48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18 55 41 54 41 55 41 56 41 57 48 8D A8 28 FE FF FF 48 81 EC B0 02 00 00 0F 29 70 C8 0F 29 78 B8 44 0F 29 40 A8 44 0F 29 48 98 44 0F 29 50 88 48 8B 05
 
 # --- the mod: hover titles
-#todo 409243   GetTargetRef
-#todo 404904   AddIcon
-#todo 404894   GrowIcons
-#todo 135224   ConstructString
-#todo 304048   ReceiveIcons
-#todo 112051   MakeName (UE::FName::Ctor2)
-#todo 409234   GetLogText
-#todo 308066   Translate
+# GetTargetRef(target, resolve): the 0x17-byte-later call [rdx+318h] in RefreshLocalMap follows it
+409243  fn  40 53 48 83 EC 20 48 8B 59 18 48 85 DB 74 21 8B 43 0C C1 E8 ?? ?? ?? ?? 17 84 D2 74 13 48 8D 8B 88 00 00 00 E8
+# AddIcon / GrowIcons: vector<MapIcon> push_back and its reallocating path (0x1D bytes apart in both maps)
+404904  fn  48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B FA 48 8B F1 8B 02 89 01 8B 42 04 89 41 04 48 83 C1 08
+# (GrowIcons has identical twins for other 0x60-byte vectors, so it's found from its call in RefreshWorldMap)
+404894  rel@0x2E  4C 3B 6D 90 74 19 48 8D 95 F0 00 00 00 49 8B CD E8 ?? ?? ?? ?? 49 83 C5 60 4C 89 6D A0 EB 1F 4C 8D 85 F0 00 00 00 49 8B D5 48 8D 4D 98 E8 ?? ?? ?? ??
+# ConstructString: on Game Pass this is std::string::assign(text, length); the plugin passes an empty string
+135224  fn  48 89 5C 24 10 48 89 6C 24 18 56 57 41 57 48 83 EC 20 48 8B 69 18 49 8B F0 4C 8B FA 48 8B D9 4C 3B C5 77 21 48 8B F9 48
+# ReceiveIcons(page, type, vector<MapIcon>): the function pointer both map refreshes hand to the interface
+304048  fn  48 89 5C 24 08 4C 89 44 24 18 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9 48 81 EC D0 00 00 00 4D 8B F8
+# MakeName = UE::FName::Ctor2(name, const wchar_t*, find type): called at ReceiveIcons+0x14C
+112051  fn  48 89 5C 24 08 57 48 83 EC 30 48 8B D9 48 89 54 24 20 33 C9 41 8B F8 4C 8B D2 44 8B C9 48 85 D2 74 20 0F B7 02 66 85 C0
+# GetLogText(stage item, quest): reads the entry's CNAM text from the plugin file into a static buffer.
+# Its own start isn't unique; found from a caller that passes (item, item->quest at +0xB0)
+409234  rel@0x38  48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9 48 81 EC 90 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 17 49 8B F8 48 8B CA 48 8B 92 B0 00 00 00 E8 ?? ?? ?? ??
+# Translate(FText*, const std::string*): ReceiveIcons uses it for each icon's name
+308066  fn  48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 48 83 7A 18 10 48 8B D9 72 03 48 8B 12 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 8B
 
 # --- the mod: click to track
 #todo 405134   QuestClicked
 #todo 404946   ClickRow
 #todo 406946   SetActiveQuest
 #todo 404981   UpdateQuestPanel
-#todo 106040   GetViewModel
+# GetViewModel: a 5-byte getter; found from its call at ReceiveIcons+0x2A
+106040  rel@0x2B  48 89 5C 24 08 4C 89 44 24 18 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9 48 81 EC D0 00 00 00 4D 8B F8 8B DA E8 ?? ?? ?? ??
 #todo 405109   ShowMessage
 
 # --- the mod: compass

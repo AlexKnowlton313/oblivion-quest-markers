@@ -38,7 +38,9 @@ namespace Addresses
 			return !a_out.empty();
 		}
 
-		// Every position where the pattern matches, stopping after two.
+		// Every position where the pattern matches, stopping after kMaxMatches.
+		constexpr std::size_t kMaxMatches = 16;
+
 		std::vector<std::size_t> Find(std::span<const std::uint8_t> a_code, const std::vector<std::int16_t>& a_pattern)
 		{
 			// Search for the longest run of fixed bytes, then check the rest around it.
@@ -65,7 +67,7 @@ namespace Addresses
 
 			std::vector<std::size_t>                                found;
 			const std::boyer_moore_horspool_searcher                 searcher(anchor.begin(), anchor.end());
-			for (auto it = a_code.begin(); found.size() < 2;) {
+			for (auto it = a_code.begin(); found.size() < kMaxMatches;) {
 				it = std::search(it, a_code.end(), searcher);
 				if (it == a_code.end()) {
 					break;
@@ -174,18 +176,25 @@ namespace Addresses
 				continue;
 			}
 			const auto found = Find(a_image.code, e.pattern);
-			if (found.size() != 1) {
-				a_log(std::format("ID {} (line {}): pattern matches {} times; left out", e.id, e.line, found.empty() ? "0" : "2 or more"));
+			if (found.empty()) {
+				a_log(std::format("ID {} (line {}): pattern matches nowhere; left out", e.id, e.line));
 				continue;
 			}
-			const auto match = codeStart + found[0];
-			std::int64_t result = 0;
-			if (e.kind == "fn") {
-				result = static_cast<std::int64_t>(match) + e.adjust;
-			} else {
+			const auto resolve = [&](std::size_t a_found) {
+				const auto match = codeStart + a_found;
+				if (e.kind == "fn") {
+					return static_cast<std::int64_t>(match) + e.adjust;
+				}
 				const auto at = match + static_cast<std::size_t>(e.adjust);
 				const auto displacement = *reinterpret_cast<const std::int32_t*>(a_image.base + at);
-				result = static_cast<std::int64_t>(at) + 4 + e.trailing + displacement;
+				return static_cast<std::int64_t>(at) + 4 + e.trailing + displacement;
+			};
+			// Several matches are fine when they all lead to the same place, as when inlined code
+			// calls one function from more than one spot.
+			const auto result = resolve(found[0]);
+			if (std::ranges::any_of(found, [&](std::size_t a_found) { return resolve(a_found) != result; })) {
+				a_log(std::format("ID {} (line {}): pattern matches {}{} places that lead to different addresses; left out", e.id, e.line, found.size(), found.size() == kMaxMatches ? "+" : ""));
+				continue;
 			}
 			if (result <= 0 || static_cast<std::size_t>(result) >= a_image.size) {
 				a_log(std::format("ID {} (line {}): resolves outside the executable; left out", e.id, e.line));

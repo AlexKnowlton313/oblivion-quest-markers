@@ -465,9 +465,12 @@ namespace
 		if (!title || !*title) {
 			return;
 		}
-		// Let the game allocate the text, since the game frees it.
+		// Let the game allocate the text, since the game frees it. Start from a valid empty string
+		// (capacity 15, the short-string buffer): Steam's function constructs, but Game Pass's is
+		// std::string::assign, which reads the capacity and would misuse a zeroed one.
 		static REL::Relocation<void(void*, const char*, std::size_t)> construct{ kConstructString };
 		std::memset(a_icon->name, 0, sizeof(a_icon->name));
+		a_icon->name[3] = 15;
 		construct(a_icon->name, title, std::strlen(title));
 		const std::scoped_lock lock{ titlesLock };
 		titles.emplace(title, title + std::strlen(title));
