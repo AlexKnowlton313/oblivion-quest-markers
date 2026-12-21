@@ -12,3 +12,11 @@ vs*/
 # files
 *.zip
 compile_commands.json
+
+# game dumps and Ghidra projects stay local
+*.exe
+*.gpr
+*.rep/
+
+loader/build/
+dist/
