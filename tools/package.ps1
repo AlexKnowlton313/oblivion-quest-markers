@@ -14,7 +14,12 @@ cmake -S "$root\loader" -B "$root\loader\build" | Out-Null
 cmake --build "$root\loader\build" --config Release | Out-Null
 if ($LASTEXITCODE) { throw 'loader build failed' }
 Push-Location $root
-try { xmake -y | Out-Null; if ($LASTEXITCODE) { throw 'plugin build failed' } } finally { Pop-Location }
+try {
+	xmake f -y -p windows -a x64 -m releasedbg | Out-Null
+	if ($LASTEXITCODE) { throw 'plugin configure failed' }
+	xmake build -y | Out-Null
+	if ($LASTEXITCODE) { throw 'plugin build failed' }
+} finally { Pop-Location }
 
 $dist = "$root\dist\WinGDK"
 $plugins = "$dist\OBSE\Plugins"

@@ -13,8 +13,15 @@
 
 int wmain(int a_argc, wchar_t** a_argv)
 {
+	if (a_argc == 3 && std::wstring_view{ a_argv[1] } == L"--parse") {
+		// Only check the file reads cleanly (for CI, which has no dump of the game).
+		std::vector<Addresses::Entry> entries;
+		const bool ok = Addresses::Parse(a_argv[2], entries, [](const std::string& a_text) { std::cout << "  ! " << a_text << '\n'; });
+		std::printf("%zu ID(s) listed\n", entries.size());
+		return ok ? 0 : 1;
+	}
 	if (a_argc != 3) {
-		std::fputs("usage: addrcheck <dump.exe> <addresses.txt>\n", stderr);
+		std::fputs("usage: addrcheck <dump.exe> <addresses.txt>\n       addrcheck --parse <addresses.txt>\n", stderr);
 		return 2;
 	}
 	std::ifstream in(a_argv[1], std::ios::binary);

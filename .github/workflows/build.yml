@@ -1,0 +1,34 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: latest
+
+      - name: Build loader and plugin
+        shell: pwsh
+        run: ./tools/package.ps1
+
+      - name: Check addresses.txt reads cleanly
+        shell: pwsh
+        # Matching the patterns needs a dump of the game, which never leaves the developer's
+        # machine, so CI only checks the file parses.
+        run: ./loader/build/Release/addrcheck.exe --parse ./addresses/addresses.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oblivion-quest-markers-gamepass
+          path: dist/
+          if-no-files-found: error
