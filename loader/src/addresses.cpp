@@ -11,6 +11,7 @@
 #include <fstream>
 #include <functional>
 #include <sstream>
+#include <unordered_map>
 
 namespace Addresses
 {
@@ -38,10 +39,11 @@ namespace Addresses
 			return !a_out.empty();
 		}
 
-		// Every position where the pattern matches, stopping after kMaxMatches.
-		constexpr std::size_t kMaxMatches = 16;
+		// Every position where the pattern matches, stopping after a_max.
+		constexpr std::size_t kMaxMatches = 16;         // plain patterns
+		constexpr std::size_t kMaxConstrained = 4096;  // patterns narrowed by call@ afterwards
 
-		std::vector<std::size_t> Find(std::span<const std::uint8_t> a_code, const std::vector<std::int16_t>& a_pattern)
+		std::vector<std::size_t> Find(std::span<const std::uint8_t> a_code, const std::vector<std::int16_t>& a_pattern, std::size_t a_max)
 		{
 			// Search for the longest run of fixed bytes, then check the rest around it.
 			std::size_t runStart = 0, runLength = 0;
@@ -67,7 +69,7 @@ namespace Addresses
 
 			std::vector<std::size_t>                                found;
 			const std::boyer_moore_horspool_searcher                 searcher(anchor.begin(), anchor.end());
-			for (auto it = a_code.begin(); found.size() < kMaxMatches;) {
+			for (auto it = a_code.begin(); found.size() < a_max;) {
 				it = std::search(it, a_code.end(), searcher);
 				if (it == a_code.end()) {
 					break;
@@ -118,10 +120,29 @@ namespace Addresses
 				ok = false;
 				continue;
 			}
-			bool good = true;
-			if (kind == "offset") {
+			// call@N=ID: the call/jump displacement N bytes into the match must lead to ID, which
+			// an earlier line resolves. Lets a pattern pick one of many look-alike functions.
+			std::string        token;
+			std::ostringstream rest;
+			bool               good = true;
+			while (words >> token) {
+				if (token.starts_with("call@")) {
+					const auto eq = token.find('=');
+					if (eq == std::string::npos) {
+						good = false;
+						break;
+					}
+					entry.calls.emplace_back(std::stoll(token.substr(5, eq - 5), nullptr, 0), std::stoull(token.substr(eq + 1)));
+				} else {
+					rest << token << ' ';
+				}
+			}
+			std::istringstream wordsLeft(rest.str());
+			if (!good) {
+				// reported below
+			} else if (kind == "offset") {
 				std::string hex;
-				good = static_cast<bool>(words >> hex);
+				good = static_cast<bool>(wordsLeft >> hex);
 				if (good) {
 					entry.fixed = static_cast<std::uint32_t>(std::stoul(hex, nullptr, 16));
 				}
@@ -129,14 +150,14 @@ namespace Addresses
 			} else if (kind == "fn" || kind.starts_with("fn+")) {
 				entry.kind = "fn";
 				entry.adjust = kind.size() > 3 ? std::stoll(kind.substr(3), nullptr, 0) : 0;
-				good = ParsePattern(words, entry.pattern);
+				good = ParsePattern(wordsLeft, entry.pattern);
 			} else if (kind.starts_with("rel@")) {
 				entry.kind = "rel";
 				const auto spec = kind.substr(4);
 				const auto plus = spec.find('+');
 				entry.adjust = std::stoll(spec.substr(0, plus), nullptr, 0);
 				entry.trailing = plus == std::string::npos ? 0 : std::stoll(spec.substr(plus + 1), nullptr, 0);
-				good = ParsePattern(words, entry.pattern) && entry.adjust >= 0 && entry.adjust + 4 <= static_cast<std::int64_t>(entry.pattern.size());
+				good = ParsePattern(wordsLeft, entry.pattern) && entry.adjust >= 0 && entry.adjust + 4 <= static_cast<std::int64_t>(entry.pattern.size());
 			} else {
 				good = false;
 			}
@@ -167,15 +188,35 @@ namespace Addresses
 
 	std::vector<std::uint32_t> Resolve(const Image& a_image, const std::vector<Entry>& a_entries, const LogFn& a_log)
 	{
-		std::vector<std::uint32_t> offsets(a_entries.size(), 0);
-		const auto                 codeStart = static_cast<std::size_t>(a_image.code.data() - a_image.base);
+		std::vector<std::uint32_t>                       offsets(a_entries.size(), 0);
+		std::unordered_map<std::uint64_t, std::uint32_t> resolved;  // for call@ on later lines
+		const auto                                       codeStart = static_cast<std::size_t>(a_image.code.data() - a_image.base);
 		for (std::size_t i = 0; i < a_entries.size(); ++i) {
 			const auto& e = a_entries[i];
 			if (e.kind == "offset") {
 				offsets[i] = e.fixed;
+				resolved[e.id] = e.fixed;
 				continue;
 			}
-			const auto found = Find(a_image.code, e.pattern);
+			const auto limit = e.calls.empty() ? kMaxMatches : kMaxConstrained;
+			auto       found = Find(a_image.code, e.pattern, limit);
+			bool       missing = false;
+			for (const auto& [at, id] : e.calls) {
+				const auto it = resolved.find(id);
+				if (it == resolved.end()) {
+					a_log(std::format("ID {} (line {}): call@ needs ID {}, which no earlier line resolves; left out", e.id, e.line, id));
+					missing = true;
+					break;
+				}
+				std::erase_if(found, [&](std::size_t a_found) {
+					const auto from = codeStart + a_found + static_cast<std::size_t>(at);
+					const auto displacement = *reinterpret_cast<const std::int32_t*>(a_image.base + from);
+					return static_cast<std::int64_t>(from) + 4 + displacement != static_cast<std::int64_t>(it->second);
+				});
+			}
+			if (missing) {
+				continue;
+			}
 			if (found.empty()) {
 				a_log(std::format("ID {} (line {}): pattern matches nowhere; left out", e.id, e.line));
 				continue;
@@ -193,7 +234,7 @@ namespace Addresses
 			// calls one function from more than one spot.
 			const auto result = resolve(found[0]);
 			if (std::ranges::any_of(found, [&](std::size_t a_found) { return resolve(a_found) != result; })) {
-				a_log(std::format("ID {} (line {}): pattern matches {}{} places that lead to different addresses; left out", e.id, e.line, found.size(), found.size() == kMaxMatches ? "+" : ""));
+				a_log(std::format("ID {} (line {}): pattern matches {}{} places that lead to different addresses; left out", e.id, e.line, found.size(), found.size() == limit ? "+" : ""));
 				continue;
 			}
 			if (result <= 0 || static_cast<std::size_t>(result) >= a_image.size) {
@@ -201,6 +242,7 @@ namespace Addresses
 				continue;
 			}
 			offsets[i] = static_cast<std::uint32_t>(result);
+			resolved[e.id] = offsets[i];
 		}
 		return offsets;
 	}

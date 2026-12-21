@@ -34,10 +34,14 @@
 308066  fn  48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 48 83 7A 18 10 48 8B D9 72 03 48 8B 12 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 8B
 
 # --- the mod: click to track
-#todo 405134   QuestClicked
-#todo 404946   ClickRow
-#todo 406946   SetActiveQuest
-#todo 404981   UpdateQuestPanel
+# ClickRow(menu, row): the row-th journal entry's quest (+0xB0) -> SetActiveQuest, then the journal list update
+404946  fn  48 89 5C 24 08 57 48 83 EC 30 8B FA 48 8D 4C 24 20 0F 57 C0 33 D2 41 B1 01 45 33 C0 F3 0F 7F 44 24 20 E8 ?? ?? ?? ?? 48
+# QuestClicked: receives the click from the interface; calls ClickRow at +0x51 (Steam +0x52)
+405134  fn  call@0x52=404946  48 89 5C 24 08 57 48 83 EC 30 8B FA 48 8B D9 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 48 8B CB E8 ?? ?? ?? ?? 48 85 C0 74 2E 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 22 48 8B 01 33 D2 FF 90 60 03 00 00 84 C0 75 13 48 8B CB E8 ?? ?? ?? ?? 8B D7 48 8B C8 E8 ?? ?? ?? ??
+# SetActiveQuest(player, quest): stores +0x8B0, rebuilds or checks the list at +0x8B8
+406946  fn  40 53 48 83 EC 20 48 8B D9 48 8B C2 48 8B 89 B0 08 00 00 48 3B D1 74 27 48 89 93 B0 08 00 00 48 8D 8B B8 08 00 00 48 85
+# UpdateQuestPanel(menu): fills the map's active-quest panel from activeQuest's title (+0x68) and icon (+0x50)
+404981  fn  48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 81 EC 80 01 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 70 01 00 00 4C 8B E9 ?? ?? ?? ?? F9 BC 02 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B A8 B0 08 00 00 48 85 ED 0F 84 ?? ?? ?? ?? 48 8B 45 68 45 33 F6 4C 89 74 24 30
 # GetViewModel: a 5-byte getter; found from its call at ReceiveIcons+0x2A
 106040  rel@0x2B  48 89 5C 24 08 4C 89 44 24 18 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9 48 81 EC D0 00 00 00 4D 8B F8 8B DA E8 ?? ?? ?? ??
 #todo 405109   ShowMessage
