@@ -1,0 +1,231 @@
+#include "addresses.h"
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <Windows.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <format>
+#include <fstream>
+#include <functional>
+#include <sstream>
+
+namespace Addresses
+{
+	namespace
+	{
+		std::string Trim(std::string a_text)
+		{
+			const auto first = a_text.find_first_not_of(" \t\r\n");
+			const auto last = a_text.find_last_not_of(" \t\r\n");
+			return first == std::string::npos ? std::string{} : a_text.substr(first, last - first + 1);
+		}
+
+		bool ParsePattern(std::istream& a_in, std::vector<std::int16_t>& a_out)
+		{
+			std::string token;
+			while (a_in >> token) {
+				if (token == "??" || token == "?") {
+					a_out.push_back(-1);
+				} else if (token.size() == 2 && std::isxdigit(static_cast<unsigned char>(token[0])) && std::isxdigit(static_cast<unsigned char>(token[1]))) {
+					a_out.push_back(static_cast<std::int16_t>(std::stoi(token, nullptr, 16)));
+				} else {
+					return false;
+				}
+			}
+			return !a_out.empty();
+		}
+
+		// Every position where the pattern matches, stopping after two.
+		std::vector<std::size_t> Find(std::span<const std::uint8_t> a_code, const std::vector<std::int16_t>& a_pattern)
+		{
+			// Search for the longest run of fixed bytes, then check the rest around it.
+			std::size_t runStart = 0, runLength = 0;
+			for (std::size_t i = 0; i < a_pattern.size();) {
+				if (a_pattern[i] < 0) {
+					++i;
+					continue;
+				}
+				std::size_t j = i;
+				while (j < a_pattern.size() && a_pattern[j] >= 0) {
+					++j;
+				}
+				if (j - i > runLength) {
+					runStart = i;
+					runLength = j - i;
+				}
+				i = j;
+			}
+			std::vector<std::uint8_t> anchor;
+			for (std::size_t i = runStart; i < runStart + runLength; ++i) {
+				anchor.push_back(static_cast<std::uint8_t>(a_pattern[i]));
+			}
+
+			std::vector<std::size_t>                                found;
+			const std::boyer_moore_horspool_searcher                 searcher(anchor.begin(), anchor.end());
+			for (auto it = a_code.begin(); found.size() < 2;) {
+				it = std::search(it, a_code.end(), searcher);
+				if (it == a_code.end()) {
+					break;
+				}
+				const auto at = static_cast<std::size_t>(it - a_code.begin());
+				if (at >= runStart && at - runStart + a_pattern.size() <= a_code.size()) {
+					const auto start = at - runStart;
+					bool       match = true;
+					for (std::size_t k = 0; k < a_pattern.size() && match; ++k) {
+						match = a_pattern[k] < 0 || a_code[start + k] == a_pattern[k];
+					}
+					if (match) {
+						found.push_back(start);
+					}
+				}
+				++it;
+			}
+			return found;
+		}
+	}
+
+	bool Parse(const std::filesystem::path& a_file, std::vector<Entry>& a_out, const LogFn& a_log)
+	{
+		std::ifstream in(a_file);
+		if (!in) {
+			a_log(std::format("can't open {}", a_file.string()));
+			return false;
+		}
+		std::string raw;
+		int         lineNumber = 0;
+		bool        ok = true;
+		while (std::getline(in, raw)) {
+			++lineNumber;
+			if (lineNumber == 1 && raw.starts_with("\xEF\xBB\xBF")) {
+				raw.erase(0, 3);  // UTF-8 byte order mark
+			}
+			const auto line = Trim(raw.substr(0, raw.find('#')));
+			if (line.empty()) {
+				continue;
+			}
+			std::istringstream words(line);
+			Entry              entry;
+			entry.line = lineNumber;
+			entry.text = line;
+			std::string kind;
+			if (!(words >> entry.id >> kind)) {
+				a_log(std::format("line {}: expected '<id> <kind> ...'", lineNumber));
+				ok = false;
+				continue;
+			}
+			bool good = true;
+			if (kind == "offset") {
+				std::string hex;
+				good = static_cast<bool>(words >> hex);
+				if (good) {
+					entry.fixed = static_cast<std::uint32_t>(std::stoul(hex, nullptr, 16));
+				}
+				entry.kind = "offset";
+			} else if (kind == "fn" || kind.starts_with("fn+")) {
+				entry.kind = "fn";
+				entry.adjust = kind.size() > 3 ? std::stoll(kind.substr(3), nullptr, 0) : 0;
+				good = ParsePattern(words, entry.pattern);
+			} else if (kind.starts_with("rel@")) {
+				entry.kind = "rel";
+				const auto spec = kind.substr(4);
+				const auto plus = spec.find('+');
+				entry.adjust = std::stoll(spec.substr(0, plus), nullptr, 0);
+				entry.trailing = plus == std::string::npos ? 0 : std::stoll(spec.substr(plus + 1), nullptr, 0);
+				good = ParsePattern(words, entry.pattern) && entry.adjust >= 0 && entry.adjust + 4 <= static_cast<std::int64_t>(entry.pattern.size());
+			} else {
+				good = false;
+			}
+			if (!good) {
+				a_log(std::format("line {}: can't read '{}'", lineNumber, line));
+				ok = false;
+				continue;
+			}
+			a_out.push_back(std::move(entry));
+		}
+		return ok;
+	}
+
+	Image Describe(const std::uint8_t* a_base, std::size_t a_size)
+	{
+		Image image{ a_base, a_size };
+		const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(a_base);
+		const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(a_base + dos->e_lfanew);
+		image.timeDateStamp = nt->FileHeader.TimeDateStamp;
+		auto section = IMAGE_FIRST_SECTION(nt);
+		for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
+			if (std::memcmp(section->Name, ".text", 6) == 0) {
+				image.code = { a_base + section->VirtualAddress, section->Misc.VirtualSize };
+			}
+		}
+		return image;
+	}
+
+	std::vector<std::uint32_t> Resolve(const Image& a_image, const std::vector<Entry>& a_entries, const LogFn& a_log)
+	{
+		std::vector<std::uint32_t> offsets(a_entries.size(), 0);
+		const auto                 codeStart = static_cast<std::size_t>(a_image.code.data() - a_image.base);
+		for (std::size_t i = 0; i < a_entries.size(); ++i) {
+			const auto& e = a_entries[i];
+			if (e.kind == "offset") {
+				offsets[i] = e.fixed;
+				continue;
+			}
+			const auto found = Find(a_image.code, e.pattern);
+			if (found.size() != 1) {
+				a_log(std::format("ID {} (line {}): pattern matches {} times; left out", e.id, e.line, found.empty() ? "0" : "2 or more"));
+				continue;
+			}
+			const auto match = codeStart + found[0];
+			std::int64_t result = 0;
+			if (e.kind == "fn") {
+				result = static_cast<std::int64_t>(match) + e.adjust;
+			} else {
+				const auto at = match + static_cast<std::size_t>(e.adjust);
+				const auto displacement = *reinterpret_cast<const std::int32_t*>(a_image.base + at);
+				result = static_cast<std::int64_t>(at) + 4 + e.trailing + displacement;
+			}
+			if (result <= 0 || static_cast<std::size_t>(result) >= a_image.size) {
+				a_log(std::format("ID {} (line {}): resolves outside the executable; left out", e.id, e.line));
+				continue;
+			}
+			offsets[i] = static_cast<std::uint32_t>(result);
+		}
+		return offsets;
+	}
+
+	bool WriteVersionLib(const std::filesystem::path& a_file, const std::uint16_t (&a_version)[4], const std::vector<Entry>& a_entries, const std::vector<std::uint32_t>& a_offsets)
+	{
+		std::uint64_t maxId = 0;
+		for (const auto& e : a_entries) {
+			maxId = std::max(maxId, e.id);
+		}
+		// Room for every ID CommonLibOB64 knows, so an unmapped one reads as 0, not past the end.
+		std::vector<std::uint32_t> table(std::max<std::uint64_t>(maxId + 1, 2'000'000), 0);
+		for (std::size_t i = 0; i < a_entries.size(); ++i) {
+			if (a_offsets[i]) {
+				table[a_entries[i].id] = a_offsets[i];
+			}
+		}
+
+		std::ofstream out(a_file, std::ios::binary | std::ios::trunc);
+		if (!out) {
+			return false;
+		}
+		const auto put32 = [&](std::uint32_t a_value) { out.write(reinterpret_cast<const char*>(&a_value), 4); };
+		put32(5);
+		for (const auto v : a_version) {
+			put32(v);
+		}
+		char name[64]{};
+		std::memcpy(name, "OblivionRemastered-WinGDK", 25);
+		out.write(name, sizeof(name));
+		put32(8);  // pointer size
+		put32(0);  // data format
+		put32(static_cast<std::uint32_t>(table.size()));
+		out.write(reinterpret_cast<const char*>(table.data()), static_cast<std::streamsize>(table.size() * 4));
+		return static_cast<bool>(out);
+	}
+}

@@ -1,0 +1,65 @@
+﻿# Address Library IDs for the Game Pass build, found by byte pattern at every game start.
+# Format: see loader/src/addresses.h. Check against a dump with:
+#   loader\build\Release\addrcheck.exe <dump.exe> addresses\addresses.txt
+# IDs are the Steam Address Library's (1.512.105); the Game Pass exe reports the same ProductVersion.
+# A line starting "#todo" is an ID still to be mapped.
+
+
+# --- the mod: maps (core)
+#todo 406821   GetQuestTargets
+#todo 409287   BuildQuestTargets
+#todo 404996   RefreshWorldMap
+#todo 404993   RefreshLocalMap
+
+# --- the mod: hover titles
+#todo 409243   GetTargetRef
+#todo 404904   AddIcon
+#todo 404894   GrowIcons
+#todo 135224   ConstructString
+#todo 304048   ReceiveIcons
+#todo 112051   MakeName (UE::FName::Ctor2)
+#todo 409234   GetLogText
+#todo 308066   Translate
+
+# --- the mod: click to track
+#todo 405134   QuestClicked
+#todo 404946   ClickRow
+#todo 406946   SetActiveQuest
+#todo 404981   UpdateQuestPanel
+#todo 106040   GetViewModel
+#todo 405109   ShowMessage
+
+# --- the mod: compass
+#todo 409487   UpdateHud
+#todo 310431   ConvertMarkers
+#todo 310428   SetMarkers
+#todo 310429   SetMarkersAsync
+#todo 304573   ReceiveMarkers
+#todo 310430   Prepare
+
+# --- the mod: quest-switch message
+#todo 304281   Message Receive
+#todo 309753   Message Add
+#todo 310623   Message Present
+#todo 309931   Message StartTime
+#todo 241821   Message SetTimer
+
+# --- CommonLibOB64 (used by the mod's code paths)
+#todo 1667589  RE::PlayerCharacter singleton
+#todo 406444   RE::InterfaceManager::GetInstance
+#todo 112049   UE::FName::Ctor1
+#todo 112307   UE::FName::ToString
+#todo 1478297  UE::FNamePool singleton
+#todo 107217   UE::FString::Ctor1
+#todo 107218   UE::FString::Ctor2
+#todo 108444   UE::FMemory::Free
+#todo 108612   UE::FMemory::Malloc
+#todo 108654   UE::FMemory::Realloc
+#todo 108973   UE::FText::Ctor1
+#todo 109368   UE::FText::GetEmpty
+#todo 109545   UE::FText::Rebuild
+#todo 114200   UE::UClass::FindFunctionByName
+#todo 117210   UE::StaticConstructObject_Internal
+#todo 117217   UE::StaticFindObject
+#todo 115232   UE::GetTransientPackage
+#todo 1479488  UE::FUObjectArray singleton

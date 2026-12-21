@@ -9,12 +9,19 @@
 // interfaces CommonLibOB64 asks for.
 //
 // The plugins find the game's functions through an Address Library file
-// (OBSE\Plugins\versionlib-<version>.bin) made for this executable by tools/make-versionlib.py.
+// (OBSE\Plugins\versionlib-<version>.bin). Before loading them, this writes that file from
+// OBSE\Plugins\addresses.txt by finding each function's byte pattern in the running game, so
+// the table follows Game Pass updates (see addresses.h).
+
+#include "addresses.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <Windows.h>
 #include <ShlObj.h>
+
+#include <format>
+#include <fstream>
 
 #include <atomic>
 #include <cstdarg>
@@ -304,6 +311,84 @@ namespace
 		QueryInterface, GetPluginHandle, GetReleaseIndex, GetPluginInfo, GetSaveFolderName
 	};
 
+	// ---------------------------------------------------------------- Address Library
+
+	// The version CommonLibOB64 names its file after: the executable's ProductVersion string.
+	bool ProductVersion(const wchar_t* a_exe, std::uint16_t (&a_out)[4])
+	{
+		DWORD      dummy = 0;
+		const auto size = GetFileVersionInfoSizeW(a_exe, &dummy);
+		if (!size) {
+			return false;
+		}
+		std::vector<char> buf(size);
+		void*             value = nullptr;
+		UINT              length = 0;
+		if (!GetFileVersionInfoW(a_exe, 0, size, buf.data()) ||
+			!VerQueryValueW(buf.data(), L"\\StringFileInfo\\040904B0\\ProductVersion", &value, &length)) {
+			return false;
+		}
+		const std::wstring text(static_cast<const wchar_t*>(value), length);
+		std::size_t        at = 0;
+		for (auto& part : a_out) {
+			part = static_cast<std::uint16_t>(std::wcstoul(text.c_str() + at, nullptr, 10));
+			at = text.find(L'.', at);
+			at = at == std::wstring::npos ? text.size() : at + 1;
+		}
+		return true;
+	}
+
+	// Rebuilds OBSE\Plugins\versionlib-<version>.bin from addresses.txt when the game or the
+	// patterns changed since the last time.
+	void BuildAddressLibrary(const fs::path& a_dir, const wchar_t* a_exe)
+	{
+		const auto patterns = a_dir / L"addresses.txt";
+		std::error_code ec;
+		if (!fs::exists(patterns, ec)) {
+			Log("no addresses.txt; plugins will use whatever versionlib file is there");
+			return;
+		}
+		std::uint16_t version[4]{};
+		if (!ProductVersion(a_exe, version)) {
+			Log("can't read the game's ProductVersion (error %lu); CommonLibOB64 plugins won't start", GetLastError());
+			return;
+		}
+		const auto name = std::format(L"versionlib-{}-{}-{}-{}.bin", version[0], version[1], version[2], version[3]);
+		const auto table = a_dir / name;
+
+		const auto game = reinterpret_cast<const std::uint8_t*>(GetModuleHandleW(nullptr));
+		const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(game + reinterpret_cast<const IMAGE_DOS_HEADER*>(game)->e_lfanew);
+		const auto image = Addresses::Describe(game, nt->OptionalHeader.SizeOfImage);
+
+		// Same game and same patterns as last time: keep the table.
+		const auto stamp = std::format("{:08X} {}", image.timeDateStamp, fs::last_write_time(patterns, ec).time_since_epoch().count());
+		const auto stampFile = fs::path(table).concat(L".source");
+		{
+			std::ifstream in(stampFile);
+			std::string   last;
+			if (fs::exists(table, ec) && std::getline(in, last) && last == stamp) {
+				Log("%ls is up to date", name.c_str());
+				return;
+			}
+		}
+
+		const auto log = [](const std::string& a_text) { Log("addresses.txt: %s", a_text.c_str()); };
+		std::vector<Addresses::Entry> entries;
+		Addresses::Parse(patterns, entries, log);
+		const auto start = GetTickCount64();
+		const auto offsets = Addresses::Resolve(image, entries, log);
+		std::size_t resolved = 0;
+		for (const auto o : offsets) {
+			resolved += o ? 1 : 0;
+		}
+		if (!Addresses::WriteVersionLib(table, version, entries, offsets)) {
+			Log("couldn't write %ls", table.c_str());
+			return;
+		}
+		std::ofstream(stampFile) << stamp << '\n';
+		Log("wrote %ls: %zu of %zu IDs found in %llu ms", name.c_str(), resolved, entries.size(), GetTickCount64() - start);
+	}
+
 	// ---------------------------------------------------------------- loading
 
 	using Load_t = bool (*)(const OBSEInterface*);
@@ -323,6 +408,8 @@ namespace
 			Log("no plugins folder; nothing to load");
 			return;
 		}
+
+		BuildAddressLibrary(dir, exe);
 
 		plugins.push_back({ "OBSE", nullptr, 0 });  // handle 0 is the loader itself
 		for (const auto& entry : fs::directory_iterator(dir, ec)) {

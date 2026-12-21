@@ -9,6 +9,7 @@
 // its own call to GetQuestTargets() is redirected too. See Compass.h, and Settings.h for what
 // can be turned off.
 
+#include "CallSite.h"
 #include "Compass.h"
 #include "Hover.h"
 #include "Message.h"
@@ -530,11 +531,10 @@ namespace
 		REX::INFO("active quest is now {}", id ? id : "?");
 	}
 
-	// Patch a call only if it's exactly the call we expect.
-	bool IsExpectedCall(std::uintptr_t a_site, REL::ID a_target)
+	// Patch a call only if one was found (CallSite.h checks it's a call to the expected function).
+	bool Found(const REL::Relocation<std::uintptr_t>& a_site)
 	{
-		const auto site = reinterpret_cast<const std::uint8_t*>(a_site);
-		return site[0] == 0xE8 && a_site + 5 + *reinterpret_cast<const std::int32_t*>(site + 1) == a_target.address();
+		return a_site.address() != 0;
 	}
 }
 
@@ -542,15 +542,15 @@ namespace
 {
 	void InstallCompass()
 	{
-		REL::Relocation<std::uintptr_t> hud{ Compass::kUpdateHud, Compass::kHudTargetsCall };
-		REL::Relocation<std::uintptr_t> set{ Compass::kSetMarkers, Compass::kSetMarkersCall };
-		REL::Relocation<std::uintptr_t> setAsync{ Compass::kSetMarkersAsync, Compass::kSetMarkersAsyncCall };
-		if (!IsExpectedCall(hud.address(), kGetQuestTargets) || !IsExpectedCall(set.address(), Compass::kConvertMarkers) || !IsExpectedCall(setAsync.address(), Compass::kConvertMarkers)) {
+		auto hud = CallSite::Call(Compass::kUpdateHud, Compass::kHudTargetsCall, kGetQuestTargets);
+		auto set = CallSite::Call(Compass::kSetMarkers, Compass::kSetMarkersCall, Compass::kConvertMarkers);
+		auto setAsync = CallSite::Call(Compass::kSetMarkersAsync, Compass::kSetMarkersAsyncCall, Compass::kConvertMarkers);
+		if (!Found(hud) || !Found(set) || !Found(setAsync)) {
 			REX::ERROR("compass code differs; it will show distances without quest names");
 			return;
 		}
-		REL::Relocation<std::uintptr_t> prepare{ Compass::kReceiveMarkers, Compass::kPrepareCall };
-		if (!IsExpectedCall(prepare.address(), Compass::kPrepare)) {
+		auto prepare = CallSite::Call(Compass::kReceiveMarkers, Compass::kPrepareCall, Compass::kPrepare);
+		if (!Found(prepare)) {
 			REX::ERROR("compass code differs; other quests won't be shown on it");
 			Settings::compassOtherQuests = false;
 		} else if (Settings::compassOtherQuests) {
@@ -570,9 +570,9 @@ namespace
 		if (!Settings::switchMessage || (!Settings::nextQuestKey && !Settings::previousQuestKey)) {
 			return;
 		}
-		REL::Relocation<std::uintptr_t> add{ Message::kReceive, Message::kAddCall };
-		REL::Relocation<std::uintptr_t> timer{ Message::kStartTime, Message::kSetTimerCall };
-		if (!IsExpectedCall(add.address(), Message::kAdd) || !IsExpectedCall(timer.address(), Message::kSetTimer)) {
+		auto add = CallSite::Call(Message::kReceive, Message::kAddCall, Message::kAdd);
+		auto timer = CallSite::Call(Message::kStartTime, Message::kSetTimerCall, Message::kSetTimer);
+		if (!Found(add) || !Found(timer)) {
 			REX::ERROR("message code differs; quest switches show one after another, without the objective");
 			return;
 		}
@@ -586,9 +586,9 @@ namespace
 		if (!Settings::clickToTrack) {
 			return;
 		}
-		REL::Relocation<std::uintptr_t> row{ kQuestClicked, kClickRowCall };
-		REL::Relocation<std::uintptr_t> screen{ kReceiveIcons, kViewModelCall };
-		if (!IsExpectedCall(row.address(), kClickRow) || !IsExpectedCall(screen.address(), kGetViewModel)) {
+		auto row = CallSite::Call(kQuestClicked, kClickRowCall, kClickRow);
+		auto screen = CallSite::Call(kReceiveIcons, kViewModelCall, kGetViewModel);
+		if (!Found(row) || !Found(screen)) {
 			REX::ERROR("quest click code differs; markers can't be clicked");
 			return;
 		}
@@ -607,9 +607,9 @@ OBSE_PLUGIN_LOAD(const OBSE::LoadInterface* a_obse)
 	InstallCompass();
 	InstallMessages();
 
-	REL::Relocation<std::uintptr_t> world{ kRefreshWorldMap, kWorldMapCall };
-	REL::Relocation<std::uintptr_t> local{ kRefreshLocalMap, kLocalMapCall };
-	if (!IsExpectedCall(world.address(), kGetQuestTargets) || !IsExpectedCall(local.address(), kGetQuestTargets)) {
+	auto world = CallSite::Call(kRefreshWorldMap, kWorldMapCall, kGetQuestTargets);
+	auto local = CallSite::Call(kRefreshLocalMap, kLocalMapCall, kGetQuestTargets);
+	if (!Found(world) || !Found(local)) {
 		REX::ERROR("the map code isn't what this plugin was made for; nothing changed");
 		return true;
 	}
@@ -617,11 +617,11 @@ OBSE_PLUGIN_LOAD(const OBSE::LoadInterface* a_obse)
 	local.write_call<5>(LocalMapTargets);
 	REX::INFO("map hooks installed");
 
-	REL::Relocation<std::uintptr_t> target{ kRefreshWorldMap, kTargetRefCall };
-	REL::Relocation<std::uintptr_t> add{ kRefreshWorldMap, kAddIconCall };
-	REL::Relocation<std::uintptr_t> grow{ kRefreshWorldMap, kGrowIconsCall };
-	REL::Relocation<std::uintptr_t> key{ kReceiveIcons, kIconKeyCall };
-	if (!IsExpectedCall(key.address(), kMakeName) || !IsExpectedCall(target.address(), kGetTargetRef) || !IsExpectedCall(add.address(), kAddIcon) || !IsExpectedCall(grow.address(), kGrowIcons)) {
+	auto target = CallSite::Call(kRefreshWorldMap, kTargetRefCall, kGetTargetRef);
+	auto add = CallSite::Call(kRefreshWorldMap, kAddIconCall, kAddIcon);
+	auto grow = CallSite::Call(kRefreshWorldMap, kGrowIconsCall, kGrowIcons);
+	auto key = CallSite::Call(kReceiveIcons, kIconKeyCall, kMakeName);
+	if (!Found(key) || !Found(target) || !Found(add) || !Found(grow)) {
 		REX::ERROR("icon code differs; markers will show without titles");
 		return true;
 	}
@@ -632,12 +632,12 @@ OBSE_PLUGIN_LOAD(const OBSE::LoadInterface* a_obse)
 	REX::INFO("hover titles installed");
 	InstallClicks();
 
-	REL::Relocation<std::uintptr_t> localTarget{ kRefreshLocalMap, kLocalTargetRefCall };
-	REL::Relocation<std::uintptr_t> localPosition{ kRefreshLocalMap, kLocalPositionCall };
-	REL::Relocation<std::uintptr_t> localAdd{ kRefreshLocalMap, kLocalAddIconCall };
-	REL::Relocation<std::uintptr_t> localGrow{ kRefreshLocalMap, kLocalGrowIconsCall };
 	constexpr std::array<std::uint8_t, 6> positionCall{ 0xFF, 0x92, 0x18, 0x03, 0x00, 0x00 };  // call [rdx+318h]
-	if (!IsExpectedCall(localTarget.address(), kGetTargetRef) || std::memcmp(reinterpret_cast<const void*>(localPosition.address()), positionCall.data(), positionCall.size()) != 0 || !IsExpectedCall(localAdd.address(), kAddIcon) || !IsExpectedCall(localGrow.address(), kGrowIcons)) {
+	auto localTarget = CallSite::Call(kRefreshLocalMap, kLocalTargetRefCall, kGetTargetRef);
+	auto localPosition = CallSite::Bytes(kRefreshLocalMap, kLocalPositionCall, positionCall);
+	auto localAdd = CallSite::Call(kRefreshLocalMap, kLocalAddIconCall, kAddIcon);
+	auto localGrow = CallSite::Call(kRefreshLocalMap, kLocalGrowIconsCall, kGrowIcons);
+	if (!Found(localTarget) || !Found(localPosition) || !Found(localAdd) || !Found(localGrow)) {
 		REX::ERROR("local map code differs; its markers will show without titles");
 		return true;
 	}
