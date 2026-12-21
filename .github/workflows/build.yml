@@ -1,5 +1,8 @@
 name: build
 
+# Every push and pull request builds and uploads the files as a run artifact (kept 90 days).
+# Pushing a tag like v0.1.0 also publishes them as a GitHub Release; nothing else makes one.
+
 on:
   push:
   pull_request:
@@ -32,3 +35,30 @@ jobs:
           name: oblivion-quest-markers-gamepass
           path: dist/
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: oblivion-quest-markers-gamepass
+          path: dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The zip holds the WinGDK folder, so it extracts straight into
+          # Content\OblivionRemastered\Binaries of the Game Pass install.
+          zip_name="oblivion-quest-markers-gamepass-${TAG}.zip"
+          (cd dist && zip -r "../${zip_name}" WinGDK)
+          # A tag with a dash (v0.1.0-beta) is marked as a pre-release.
+          prerelease=""
+          if [[ "$TAG" == *-* ]]; then prerelease="--prerelease"; fi
+          gh release create "$TAG" "$zip_name" --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" --generate-notes $prerelease
