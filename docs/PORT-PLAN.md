@@ -25,10 +25,11 @@ Plus what CommonLibOB64 resolves for us: PlayerCharacter singleton, InterfaceMan
 TESQuest/BSSimpleList layouts (offsets 0x78, 0xA8, 0xB0), and the UE helpers
 (StaticFindObject, StaticConstructObject_Internal, FName, FText::FromString, FindFunctionByName).
 
-## UE reflection parts (carry over with little change under UE4SS)
+## UE reflection parts (carry over with little change)
 
 Hover.h, most of Compass.h UI work, Settings.h and ShortObjectives.h. These use Unreal's
-reflection (find objects and functions by name), which UE4SS provides on Game Pass.
+reflection (find objects and functions by name), so they work as soon as the CommonLibOB64
+helpers they call (StaticFindObject, FName, FText, ...) are mapped.
 
 ## Approach (decided)
 
