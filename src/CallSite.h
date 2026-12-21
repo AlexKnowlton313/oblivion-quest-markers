@@ -45,10 +45,25 @@ namespace CallSite
 			return at + 5 + *reinterpret_cast<const std::int32_t*>(a_at + 1);
 		}
 
+		// The executable's address range, from its headers.
+		inline std::pair<std::uintptr_t, std::uintptr_t> Image()
+		{
+			const auto base = REX::FModule::GetExecutingModule().GetBaseAddress();
+			const auto nt = base + *reinterpret_cast<const std::int32_t*>(base + 0x3C);  // e_lfanew
+			const auto size = *reinterpret_cast<const std::uint32_t*>(nt + 0x50);       // SizeOfImage
+			return { base, base + size };
+		}
+
 		inline bool Reaches(std::uintptr_t a_destination, std::uintptr_t a_target)
 		{
 			if (a_destination == a_target) {
 				return true;
+			}
+			// Most E8 bytes in a function aren't calls but parts of other instructions, and their
+			// "destination" can be anywhere; only look for a stub inside the executable.
+			static const auto image = Image();
+			if (a_destination < image.first || a_destination + 5 > image.second) {
+				return false;
 			}
 			const auto stub = reinterpret_cast<const std::uint8_t*>(a_destination);
 			return stub[0] == 0xE9 && CallTarget(stub) == a_target;
