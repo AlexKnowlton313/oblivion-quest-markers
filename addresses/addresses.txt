@@ -58,21 +58,35 @@
 #todo 241821   Message SetTimer
 
 # --- CommonLibOB64 (used by the mod's code paths)
-#todo 1667589  RE::PlayerCharacter singleton
+# PlayerCharacter singleton: the global loaded before setting forceQuestTargetUpdate (+0x343)
+1667589  rel@2  8B 05 ?? ?? ?? ?? C6 80 43 03 00 00 01 48 8B 0D ?? ?? ?? ?? E8
 #todo 406444   RE::InterfaceManager::GetInstance
-#todo 112049   UE::FName::Ctor1
-#todo 112307   UE::FName::ToString
-#todo 1478297  UE::FNamePool singleton
-#todo 107217   UE::FString::Ctor1
-#todo 107218   UE::FString::Ctor2
-#todo 108444   UE::FMemory::Free
-#todo 108612   UE::FMemory::Malloc
-#todo 108654   UE::FMemory::Realloc
-#todo 108973   UE::FText::Ctor1
-#todo 109368   UE::FText::GetEmpty
-#todo 109545   UE::FText::Rebuild
-#todo 114200   UE::UClass::FindFunctionByName
-#todo 117210   UE::StaticConstructObject_Internal
-#todo 117217   UE::StaticFindObject
-#todo 115232   UE::GetTransientPackage
-#todo 1479488  UE::FUObjectArray singleton
+# FName(const char*, EFindName); the next-but-one function is Ctor2
+112049  fn  48 89 5C 24 10 56 48 83 EC 30 48 89 54 24 20 41 8B F0 4C 8B CA 48 8B D9 48 85 D2 0F 84 ?? ?? ?? ?? 48 C7 C0 FF FF FF FF
+# FName::ToString(FString&): text from the name pool, then '_' and the number if there is one
+112307  fn  48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 80 3D ?? ?? ?? ?? 00 48 8B FA 8B 19 48 8B F1 74 09 48 8D 15 ?? ?? ?? ?? EB
+# FNamePool: the static pool FName::ToString looks names up in (lea rcx at +0x29)
+1478297  rel@0x2C  48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 80 3D ?? ?? ?? ?? 00 48 8B FA 8B 19 48 8B F1 74 09 48 8D 15 ?? ?? ?? ?? EB 16 48 8D 0D ?? ?? ?? ?? E8
+# FString(const char*) and FString(const wchar_t*), next to each other
+107217  fn  48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 33 ED 48 8B FA 48 89 29 4C 8B F1 48 89 69
+107218  fn  48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 33 C0 48 8B F2 48 89 01 48 8B F9 48 89 41 08 48 85 D2 74 51 66 39 02 74 4C
+# FMemory: GMalloc's vtable slots 0x48 (Free), 0x28 (Malloc), 0x38 (Realloc)
+108444  fn  48 85 C9 74 2E 53 48 83 EC 20 48 8B D9 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8B 01
+108612  fn  48 89 5C 24 08 57 48 83 EC 20 48 8B F9 8B DA 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48
+108654  fn  48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F1 41 8B D8 48 8B 0D ?? ?? ?? ?? 48 8B FA 48 85 C9 75 0C E8
+# FText(FString&&): MakeShared<TGeneratedTextData<FTextHistory_Base>>, moving the string in
+108973  fn  48 89 5C 24 10 48 89 6C 24 18 57 48 83 EC 50 48 8D 05 ?? ?? ?? ?? 33 ED 48 8B F9 48 89 44 24 38 48 8B DA 48 89 44 24 30
+# FText::GetEmpty: thread-safe static
+109368  fn  48 83 EC 38 65 48 8B 04 25 58 00 00 00 8B 0D ?? ?? ?? ?? BA 78 14 00 00 48 8B 0C C8 8B 04 0A 39 05 ?? ?? ?? ?? 7F 44 48
+# FText::Rebuild: FText::ToString calls it before reading the display string
+109545  fn  40 57 48 83 EC 40 48 8B 09 48 8B 01 FF 50 38 48 8B C8 48 8B F8 48 8B 10 FF 92 90 00 00 00 84 C0 74 75 33 C0 48 89 5C 24
+# UClass::FindFunctionByName: what FindFunctionChecked ("Failed to find function %s in %s") calls
+114200  fn  48 89 54 24 10 55 53 57 41 54 41 55 41 56 48 8B EC 48 83 EC 58 4C 8B 69 40 45 33 E4 4C 89 65 38 4C 8B F1 45 85 C0 0F 84
+# StaticConstructObject_Internal: what every NewObject calls with its parameters
+117210  fn  4C 8B DC 49 89 5B 18 49 89 73 20 55 57 41 54 41 56 41 57 49 8D AB 58 FE FF FF 48 81 EC 80 02 00 00 48 8B 05
+# StaticFindObject: handles ANY_PACKAGE (-1), resolves the name, then the fast lookup
+117217  fn  48 89 5C 24 18 55 56 41 54 41 56 41 57 48 83 EC 60 48 83 FA FF 48 8B F2 4C 8B F1 41 0F B6 E9
+# GetTransientPackage: an 8-byte getter (GObjTransientPkg); found from a NewObject's default outer
+115232  rel@0x19  49 89 73 18 48 8B 35 ?? ?? ?? ?? 49 89 7B 20 48 85 F6 0F 85 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 15
+# GUObjectArray: from a lea rcx; AddToRoot on the transient package reads its chunks at +0x10
+1479488  rel@0x18  30 80 3D ?? ?? ?? ?? 00 0F B6 D9 0F 29 74 24 20 0F 28 F1 74 1A 48 8D 0D ?? ?? ?? ?? C6 05

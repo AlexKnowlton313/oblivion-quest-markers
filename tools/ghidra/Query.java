@@ -76,8 +76,8 @@ public class Query extends GhidraScript {
 				}
 				say("== " + command.trim());
 				switch (w[0]) {
-					case "sym" -> sym(Pattern.compile(w[1]));
-					case "str" -> str(Pattern.compile(w[1]));
+					case "sym" -> sym(Pattern.compile(rest(command)));
+					case "str" -> str(Pattern.compile(rest(command)));
 					case "funcs" -> funcs(addr(w[1]), addr(w[2]));
 					case "callers" -> callers(addr(w[1]));
 					case "calls" -> calls(addr(w[1]));
@@ -92,6 +92,11 @@ public class Query extends GhidraScript {
 		finally {
 			out.close();
 		}
+	}
+
+	// Everything after the command word, so a regex can contain spaces.
+	private static String rest(String command) {
+		return command.trim().replaceFirst("^\\S+\\s+", "");
 	}
 
 	private void sym(Pattern p) {

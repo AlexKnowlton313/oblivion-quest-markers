@@ -78,7 +78,6 @@ namespace
 	// Everything but the map markers themselves uses some of them.
 	constexpr std::array kEngine{
 		RE::ID::PlayerCharacter::Singleton,
-		RE::ID::InterfaceManager::GetInstance,
 		UE::ID::FName::Ctor1,
 		UE::ID::FName::ToString,
 		UE::ID::FNamePool::GetSingleton,
@@ -571,7 +570,8 @@ namespace
 		constexpr std::string_view feature = "compass quest names";
 		if (!CallSite::Mapped(feature, { Compass::kUpdateHud, Compass::kConvertMarkers, Compass::kSetMarkers, Compass::kSetMarkersAsync,
 										   Compass::kReceiveMarkers, Compass::kPrepare, kGetQuestTargets, kBuildQuestTargets, kGetTargetRef,
-										   kSetActiveQuest, kShowMessage, kGetLogText, kConstructString, Objective::kTranslate }) ||
+										   kSetActiveQuest, kShowMessage, kGetLogText, kConstructString, Objective::kTranslate,
+										   RE::ID::InterfaceManager::GetInstance }) ||
 			!CallSite::Mapped(feature, kEngine)) {
 			return;
 		}
