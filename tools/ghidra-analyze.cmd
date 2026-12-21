@@ -1,6 +1,6 @@
 @echo off
-rem Imports the dump into a Ghidra project and runs a light auto-analysis (an hour or so).
-rem The decompiler-based analyzers are off (tools\ghidra\LightAnalysis.java): with them, a 16 GB
+rem Imports the dump into a Ghidra project and runs a light auto-analysis.
+rem Only the analyzers listed in tools\ghidra\LightAnalysis.java run: with the defaults, a 16 GB
 rem heap ran out of memory on this executable.
 rem Usage: tools\ghidra-analyze.cmd   (the dump must exist)
 setlocal
