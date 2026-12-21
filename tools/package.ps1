@@ -8,7 +8,8 @@ param(
 #   dist\WinGDK\OBSE\Plugins\addresses.txt      byte patterns the loader turns into the address table
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+# Pick up tools installed since this shell started, keeping what's already on PATH (CI adds xmake there).
+$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 
 cmake -S "$root\loader" -B "$root\loader\build" | Out-Null
 cmake --build "$root\loader\build" --config Release | Out-Null
