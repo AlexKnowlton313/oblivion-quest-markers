@@ -74,6 +74,29 @@ namespace
 
 	constexpr std::size_t kIconKeyCall = 0x14C;     // in kReceiveIcons: makes the widget's internal name
 
+	// Library functions behind the interface side (widgets, text, names) and the game's singletons.
+	// Everything but the map markers themselves uses some of them.
+	constexpr std::array kEngine{
+		RE::ID::PlayerCharacter::Singleton,
+		RE::ID::InterfaceManager::GetInstance,
+		UE::ID::FName::Ctor1,
+		UE::ID::FName::ToString,
+		UE::ID::FNamePool::GetSingleton,
+		UE::ID::FString::Ctor1,
+		UE::ID::FString::Ctor2,
+		UE::ID::FMemory::Free,
+		UE::ID::FMemory::Malloc,
+		UE::ID::FMemory::Realloc,
+		UE::ID::FText::Ctor1,
+		UE::ID::FText::GetEmpty,
+		UE::ID::FText::Rebuild,
+		UE::ID::UClass::FindFunctionByName,
+		UE::ID::StaticConstructObject_Internal,
+		UE::ID::StaticFindObject,
+		UE::ID::GetTransientPackage,
+		UE::ID::FUObjectArray::GetSingleton,
+	};
+
 	// One icon as the game hands it to the map screen
 	struct MapIcon
 	{
@@ -542,6 +565,13 @@ namespace
 {
 	void InstallCompass()
 	{
+		constexpr std::string_view feature = "compass quest names";
+		if (!CallSite::Mapped(feature, { Compass::kUpdateHud, Compass::kConvertMarkers, Compass::kSetMarkers, Compass::kSetMarkersAsync,
+										   Compass::kReceiveMarkers, Compass::kPrepare, kGetQuestTargets, kBuildQuestTargets, kGetTargetRef,
+										   kSetActiveQuest, kShowMessage, kGetLogText, kConstructString, Objective::kTranslate }) ||
+			!CallSite::Mapped(feature, kEngine)) {
+			return;
+		}
 		auto hud = CallSite::Call(Compass::kUpdateHud, Compass::kHudTargetsCall, kGetQuestTargets);
 		auto set = CallSite::Call(Compass::kSetMarkers, Compass::kSetMarkersCall, Compass::kConvertMarkers);
 		auto setAsync = CallSite::Call(Compass::kSetMarkersAsync, Compass::kSetMarkersAsyncCall, Compass::kConvertMarkers);
@@ -570,6 +600,11 @@ namespace
 		if (!Settings::switchMessage || (!Settings::nextQuestKey && !Settings::previousQuestKey)) {
 			return;
 		}
+		constexpr std::string_view feature = "quest switch messages";
+		if (!CallSite::Mapped(feature, { Message::kReceive, Message::kAdd, Message::kPresent, Message::kStartTime, Message::kSetTimer, Objective::kTranslate }) ||
+			!CallSite::Mapped(feature, kEngine)) {
+			return;
+		}
 		auto add = CallSite::Call(Message::kReceive, Message::kAddCall, Message::kAdd);
 		auto timer = CallSite::Call(Message::kStartTime, Message::kSetTimerCall, Message::kSetTimer);
 		if (!Found(add) || !Found(timer)) {
@@ -584,6 +619,9 @@ namespace
 	void InstallClicks()
 	{
 		if (!Settings::clickToTrack) {
+			return;
+		}
+		if (!CallSite::Mapped("marker clicks", { kQuestClicked, kClickRow, kGetViewModel, kSetActiveQuest, kUpdateQuestPanel })) {
 			return;
 		}
 		auto row = CallSite::Call(kQuestClicked, kClickRowCall, kClickRow);
@@ -607,6 +645,9 @@ OBSE_PLUGIN_LOAD(const OBSE::LoadInterface* a_obse)
 	InstallCompass();
 	InstallMessages();
 
+	if (!CallSite::Mapped("map markers", { kGetQuestTargets, kBuildQuestTargets, kRefreshWorldMap, kRefreshLocalMap })) {
+		return true;
+	}
 	auto world = CallSite::Call(kRefreshWorldMap, kWorldMapCall, kGetQuestTargets);
 	auto local = CallSite::Call(kRefreshLocalMap, kLocalMapCall, kGetQuestTargets);
 	if (!Found(world) || !Found(local)) {
@@ -617,6 +658,12 @@ OBSE_PLUGIN_LOAD(const OBSE::LoadInterface* a_obse)
 	local.write_call<5>(LocalMapTargets);
 	REX::INFO("map hooks installed");
 
+	// Titles; clicks and the local map's titles build on them.
+	constexpr std::string_view hover = "hover titles";
+	if (!CallSite::Mapped(hover, { kGetTargetRef, kAddIcon, kGrowIcons, kReceiveIcons, kMakeName, kConstructString, kGetLogText, Objective::kTranslate }) ||
+		!CallSite::Mapped(hover, kEngine)) {
+		return true;
+	}
 	auto target = CallSite::Call(kRefreshWorldMap, kTargetRefCall, kGetTargetRef);
 	auto add = CallSite::Call(kRefreshWorldMap, kAddIconCall, kAddIcon);
 	auto grow = CallSite::Call(kRefreshWorldMap, kGrowIconsCall, kGrowIcons);

@@ -12,6 +12,9 @@
 // callers already treat that as "this part of the game differs" and leave the feature off.
 
 #include <span>
+#include <unordered_set>
+
+#include "REL/Offset2ID.h"
 
 namespace CallSite
 {
@@ -76,6 +79,41 @@ namespace CallSite
 			}
 			return REL::Relocation<std::uintptr_t>{ reinterpret_cast<std::uintptr_t>(body.data()) + best };
 		}
+	}
+
+	// Whether every one of these IDs is in the address table. Looking up a missing ID stops the
+	// game with an error, and the Game Pass table is filled in a feature at a time, so each
+	// feature checks its IDs first and stays off if any is missing.
+	inline bool Mapped(std::string_view a_feature, std::span<const REL::ID> a_ids)
+	{
+		static const auto mapped = [] {
+			std::unordered_set<std::uint64_t> ids;
+			auto                              table = REL::Offset2ID::GetSingleton();
+			REL::IDDB::GetSingleton();
+			table->load_v5();  // one of these two finds the loaded table, the other nothing
+			if (!table->size()) {
+				table->load_v2();
+			}
+			for (const auto& entry : *table) {
+				if (entry.offset) {
+					ids.insert(entry.id);
+				}
+			}
+			return ids;
+		}();
+		bool all = true;
+		for (const auto& id : a_ids) {
+			if (!mapped.contains(id.id())) {
+				REX::WARN("{}: ID {} isn't in the address table; turned off", a_feature, id.id());
+				all = false;
+			}
+		}
+		return all;
+	}
+
+	inline bool Mapped(std::string_view a_feature, std::initializer_list<REL::ID> a_ids)
+	{
+		return Mapped(a_feature, std::span{ a_ids.begin(), a_ids.size() });
 	}
 
 	// The call in a_function to a_target nearest a_hint.
