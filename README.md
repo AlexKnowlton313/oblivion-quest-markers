@@ -33,6 +33,7 @@ Game Pass installs the game under a folder like `C:\XboxGames\The Elder Scrolls 
     WinGDK\dsound.dll
     WinGDK\OBSE\Plugins\ShowAllActiveQuestMarkersOnMap.dll
     WinGDK\OBSE\Plugins\addresses.txt
+    WinGDK\OBSE\Plugins\ShowAllActiveQuestMarkersOnMap\  (license and this README)
 
 Start the game normally from the Xbox app. To uninstall, delete those files.
 
@@ -83,9 +84,12 @@ The short objectives are in `src/ShortObjectives.h`, one line per journal entry.
 The original mod's code and objectives were written with AI (Claude), and so was this port.
 
 ## Credits
-- SmcBoyardee, for the original mod.
+- SmcBoyardee, for the [original mod](https://www.nexusmods.com/oblivionremastered/mods/5886), and for the go-ahead to share this port.
 - The libxse team, for [CommonLibOB64](https://github.com/libxse/commonlibob64) and its [plugin template](https://github.com/libxse/commonlibob64-template).
-- Ian Patterson and the OBSE64 team, whose plugin interface the loader follows, and meh321, for the Address Library format.
+- Ian Patterson and the OBSE64 team, for [OBSE64](https://www.nexusmods.com/oblivionremastered/mods/282), whose plugin interface the loader follows.
+- meh321, for [Address Library for OBSE Plugins](https://www.nexusmods.com/oblivionremastered/mods/4475), whose format the loader writes.
+- rebecca-butler, whose [Map Icon Completion Marker Mod](https://github.com/rebecca-butler/OblivionMapIconCompletionMarkerMod) gave SmcBoyardee the idea.
+- [UESP](https://en.uesp.net/wiki/Oblivion:Oblivion), which SmcBoyardee used to check the details of a few quests.
 
 ## License
 GPL-3.0, with the exceptions in `EXCEPTIONS`, like the original.
