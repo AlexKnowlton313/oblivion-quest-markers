@@ -36,6 +36,8 @@ Game Pass installs the game under a folder like `C:\XboxGames\The Elder Scrolls 
 
 Start the game normally from the Xbox app. To uninstall, delete those files.
 
+**Other mods:** this can't be installed alongside another mod that uses its own `dsound.dll`, because the game folder can only hold one. If there's already a `dsound.dll` there, don't overwrite it unless it's from an earlier version of this port. Mods that load through a different file, such as `version.dll` or `winmm.dll`, can be installed next to it.
+
 ## Settings
 Every feature can be turned on or off in `ShowAllActiveQuestMarkersOnMap.ini`, next to the plugin in `WinGDK\OBSE\Plugins`. Restart the game after changing it. Settings marked "not ported yet" have no effect.
 
