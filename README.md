@@ -2,7 +2,7 @@
 
 An unofficial port of SmcBoyardee's [Show All Active Quest Markers on Map](https://github.com/SmcBoyardee/ShowAllActiveQuestMarkersOnMap) to the **Xbox / PC Game Pass** version of Oblivion Remastered. The original mod is Steam-only because it needs OBSE64 and the Address Library, which don't support Game Pass. This fork adds a small loader that does their job on the Game Pass build.
 
-> **Status: the map features work in the game.** The compass features and quest-switching keys are built but not tested in the game yet, so they're off by default (see [Optional and untested](#optional-and-untested)).
+> **Status: the map features work in the game.** So do the compass quest names and quest-switching keys, which are off by default. Only the faint compass markers for other quests are still untested (see [Optional](#optional)).
 >
 > On Steam, use the original from [Nexus Mods](https://www.nexusmods.com/oblivionremastered/mods/5886) instead.
 
@@ -14,10 +14,10 @@ An unofficial port of SmcBoyardee's [Show All Active Quest Markers on Map](https
 - The tracked quest's marker has a gold outline, and can be made bigger.
 - Where markers overlap, the label lists every quest there and each click moves on to the next one.
 
-### Optional and untested
-These are on in the original mod but off here, because they haven't been tested in the Game Pass version yet. Turn them on in the [settings](#settings).
+### Optional
+These are on in the original mod but off here. Turn them on in the [settings](#settings).
 - The compass shows the quest's name next to the distance (`QuestNames`).
-- Your other quests show on the compass as faint markers (`OtherQuests`).
+- Your other quests show on the compass as faint markers (`OtherQuests`). Not tested in the Game Pass version yet.
 - Keys to switch to the next or previous quest that has a marker (`NextQuest` and `PreviousQuest`; the original uses `]` and `[`). Its name and objective appear on the screen.
 
 ## How the port works
