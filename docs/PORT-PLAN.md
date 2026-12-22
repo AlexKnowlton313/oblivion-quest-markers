@@ -61,9 +61,9 @@ mod's own checks log when a layout looks wrong.
 
 ## Build order (each step can be tested in-game on its own)
 
-1. Loader + address table (test: loader log lists the plugin and the IDs found).
-2. Core: all quest markers on the world/local maps.
-3. Hover titles + objectives.
-4. Click to track.
-5. Compass names / faint markers.
-6. Quick-switch keys + message (optional; can stay off via settings).
+1. Loader + address table (test: loader log lists the plugin and the IDs found). **Done.**
+2. Core: all quest markers on the world/local maps. **Done.**
+3. Hover titles + objectives. **Done.**
+4. Click to track. **Done.**
+5. Compass names / faint markers. Not ported yet.
+6. Quick-switch keys + message (optional; can stay off via settings). Not ported yet; the keys are read in the compass hook, so they need step 5.

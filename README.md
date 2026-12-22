@@ -2,13 +2,11 @@
 
 An unofficial port of SmcBoyardee's [Show All Active Quest Markers on Map](https://github.com/SmcBoyardee/ShowAllActiveQuestMarkersOnMap) to the **Xbox / PC Game Pass** version of Oblivion Remastered. The original mod is Steam-only because it needs OBSE64 and the Address Library, which don't support Game Pass. This fork adds a small loader that does their job on the Game Pass build.
 
-> **Status: work in progress, not playable yet.** The loader and tooling are built, but the game functions the mod hooks are still being located in the Game Pass executable. See [docs/PORT-PLAN.md](docs/PORT-PLAN.md) for progress.
+> **Status: the map features work in the game.** The compass features, the quest-switching keys and the on-screen messages aren't ported yet (see [Not ported yet](#not-ported-yet)).
 >
 > On Steam, use the original from [Nexus Mods](https://www.nexusmods.com/oblivionremastered/mods/5886) instead.
 
 ## Features
-The same as the original mod:
-
 **On the world map and local map**
 - Markers for all your current quests, not just the tracked one.
 - Hover over a marker to see the quest's name and a short objective.
@@ -16,10 +14,11 @@ The same as the original mod:
 - The tracked quest's marker has a gold outline, and can be made bigger.
 - Where markers overlap, the label lists every quest there and each click moves on to the next one.
 
-**While playing**
-- The compass shows the quest's name next to the distance.
-- Optionally, your other quests show on the compass as faint markers (off by default here; on in the original).
-- Press `]` or `[` to switch to the next or previous quest that has a marker. Its name and objective appear on the screen.
+### Not ported yet
+These are in the original mod but don't work on Game Pass yet, because the game functions they need haven't been located there. The plugin notes this in its log and leaves them off.
+- The quest's name next to the distance on the compass, and your other quests as faint compass markers. The compass shows only the game's own marker.
+- The `]` and `[` keys to switch to the next or previous quest.
+- The on-screen message with the quest's name and objective when you switch.
 
 ## How the port works
 - **Loader** (`loader/`, installed as `dsound.dll` next to the game): an OBSE64-compatible mini loader. It loads the plugins in `OBSE\Plugins` and gives them the parts of the OBSE64 interface that CommonLibOB64 uses. It writes a log to `Documents\My Games\Oblivion Remastered\OBSE\Logs\obse64_gdk_loader.log`.
@@ -28,7 +27,7 @@ The same as the original mod:
 
 Everything else is the original mod's code, kept as close to upstream as possible so its fixes (especially to the objectives) can be merged in.
 
-## Installing (once it works)
+## Installing
 Game Pass installs the game under a folder like `C:\XboxGames\The Elder Scrolls IV- Oblivion Remastered`. The files go in its `Content\OblivionRemastered\Binaries\WinGDK` folder:
 
     WinGDK\dsound.dll
@@ -38,7 +37,7 @@ Game Pass installs the game under a folder like `C:\XboxGames\The Elder Scrolls 
 Start the game normally from the Xbox app. To uninstall, delete those files.
 
 ## Settings
-Every feature can be turned on or off in `ShowAllActiveQuestMarkersOnMap.ini`, next to the plugin in `WinGDK\OBSE\Plugins`. Restart the game after changing it.
+Every feature can be turned on or off in `ShowAllActiveQuestMarkersOnMap.ini`, next to the plugin in `WinGDK\OBSE\Plugins`. Restart the game after changing it. Settings marked "not ported yet" have no effect.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -51,12 +50,12 @@ Every feature can be turned on or off in `ShowAllActiveQuestMarkersOnMap.ini`, n
 | `ClickToTrack` | 1 | Click a marker to track its quest |
 | `ClickAgainToStop` | 1 | Click the tracked quest's marker to stop tracking it |
 | `OverlappingMarkers` | 1 | List overlapping quests and click through them |
-| `QuestNames` | 1 | Quest names on the compass |
-| `OtherQuests` | 0 | Your other quests on the compass, faintly |
-| `OtherQuestsOpacity` | 45 | How visible those are, 10 to 100 |
-| `NextQuest`, `PreviousQuest` | `]`, `[` | Keys to switch quests. Leave empty for none |
-| `ShowMessage` | 1 | Show the quest's name when you switch with a key |
-| `MessageObjective` | 1 | Its objective too |
+| `QuestNames` | 1 | Quest names on the compass (not ported yet) |
+| `OtherQuests` | 0 | Your other quests on the compass, faintly (not ported yet) |
+| `OtherQuestsOpacity` | 45 | How visible those are, 10 to 100 (not ported yet) |
+| `NextQuest`, `PreviousQuest` | `]`, `[` | Keys to switch quests. Leave empty for none (not ported yet) |
+| `ShowMessage` | 1 | Show the quest's name when you switch with a key (not ported yet) |
+| `MessageObjective` | 1 | Its objective too (not ported yet) |
 
 ## Building it yourself
 You need Windows, Git, Visual Studio 2022 Build Tools (C++), CMake and [XMake](https://xmake.io) 3.0 or later. Use a short folder path, because long ones can make the build fail.
