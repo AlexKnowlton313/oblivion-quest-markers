@@ -522,7 +522,7 @@ namespace
 	void ClickRow(void* a_menu, std::uint32_t a_row)
 	{
 		static REL::Relocation<void(void*, std::uint32_t)> original{ kClickRow };
-		const auto                                         number = static_cast<std::int64_t>(a_row) + 1 - Hover::kClickedQuest;  // the caller took one off
+		const auto                                         number = static_cast<std::int64_t>(a_row) - Hover::kClickedQuest;  // passed on unchanged on Game Pass (Steam took one off)
 		if (number <= 0 || number > 0xFFFF) {
 			original(a_menu, a_row);
 			return;

@@ -18,7 +18,7 @@ The same as the original mod:
 
 **While playing**
 - The compass shows the quest's name next to the distance.
-- Your other quests show on the compass as faint markers.
+- Optionally, your other quests show on the compass as faint markers (off by default here; on in the original).
 - Press `]` or `[` to switch to the next or previous quest that has a marker. Its name and objective appear on the screen.
 
 ## How the port works
@@ -52,7 +52,7 @@ Every feature can be turned on or off in `ShowAllActiveQuestMarkersOnMap.ini`, n
 | `ClickAgainToStop` | 1 | Click the tracked quest's marker to stop tracking it |
 | `OverlappingMarkers` | 1 | List overlapping quests and click through them |
 | `QuestNames` | 1 | Quest names on the compass |
-| `OtherQuests` | 1 | Your other quests on the compass, faintly |
+| `OtherQuests` | 0 | Your other quests on the compass, faintly |
 | `OtherQuestsOpacity` | 45 | How visible those are, 10 to 100 |
 | `NextQuest`, `PreviousQuest` | `]`, `[` | Keys to switch quests. Leave empty for none |
 | `ShowMessage` | 1 | Show the quest's name when you switch with a key |

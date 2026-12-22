@@ -608,7 +608,9 @@ namespace Hover
 	{
 		if (clickable && QuestOf(a_icon) > 0 && IsQuestIcon(a_icon)) {
 			const auto quest = NextQuest(a_icon);
-			if (Call(mapScreen, "RegisterSendClickedQuest", kClickedQuest + (quest ? quest : kStopTracking))) {
+			// On Game Pass, RegisterSendClickedQuest leads to the quest's details; the "detailed
+			// quest" click is the one that reaches ClickRow, which sets the active quest.
+			if (Call(mapScreen, "RegisterSendClickedDetailedQuest", kClickedQuest + (quest ? quest : kStopTracking))) {
 				REX::INFO("clicked a quest marker; tracking quest number {}", quest);
 				Objective::tracked = quest;
 				if (!quest) {

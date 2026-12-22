@@ -36,7 +36,9 @@
 # --- the mod: click to track
 # ClickRow(menu, row): the row-th journal entry's quest (+0xB0) -> SetActiveQuest, then the journal list update
 404946  fn  48 89 5C 24 08 57 48 83 EC 30 8B FA 48 8D 4C 24 20 0F 57 C0 33 D2 41 B1 01 45 33 C0 F3 0F 7F 44 24 20 E8 ?? ?? ?? ?? 48
-# QuestClicked: receives the click from the interface; calls ClickRow at +0x51 (Steam +0x52)
+# QuestClicked: Map_Send_Clicked_On_Detailed_Quest_Handler, the game side of RegisterSendClickedDetailedQuest;
+# calls ClickRow at +0x51 with the row unchanged (Steam took one off and called at +0x52). Look-alikes:
+# +0x150 is Map_Send_Clicked_On_Quest_Handler (quest details), +0x1C0 the completed-quest one.
 405134  fn  call@0x52=404946  48 89 5C 24 08 57 48 83 EC 30 8B FA 48 8B D9 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 48 8B CB E8 ?? ?? ?? ?? 48 85 C0 74 2E 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 22 48 8B 01 33 D2 FF 90 60 03 00 00 84 C0 75 13 48 8B CB E8 ?? ?? ?? ?? 8B D7 48 8B C8 E8 ?? ?? ?? ??
 # SetActiveQuest(player, quest): stores +0x8B0, rebuilds or checks the list at +0x8B8
 406946  fn  40 53 48 83 EC 20 48 8B D9 48 8B C2 48 8B 89 B0 08 00 00 48 3B D1 74 27 48 89 93 B0 08 00 00 48 8D 8B B8 08 00 00 48 85
