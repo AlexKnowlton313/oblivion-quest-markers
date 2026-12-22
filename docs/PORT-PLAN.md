@@ -65,5 +65,5 @@ mod's own checks log when a layout looks wrong.
 2. Core: all quest markers on the world/local maps. **Done.**
 3. Hover titles + objectives. **Done.**
 4. Click to track. **Done.**
-5. Compass names / faint markers. Not ported yet.
-6. Quick-switch keys + message (optional; can stay off via settings). Not ported yet; the keys are read in the compass hook, so they need step 5.
+5. Compass names / faint markers. Built, not tested in the game; off by default.
+6. Quick-switch keys + message (optional; can stay off via settings). Built, not tested in the game; off by default. The keys are read in the compass hook, so they need step 5.

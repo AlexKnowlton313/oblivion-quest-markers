@@ -29,6 +29,21 @@ namespace CallSite
 
 		extern "C" __declspec(dllimport) RuntimeFunction* __stdcall RtlLookupFunctionEntry(std::uint64_t, std::uint64_t*, void*);
 
+		// Where the function that this piece belongs to begins: follows the chain in its unwind data
+		// (UNWIND_INFO: flags in the top 5 bits, then the code count; the parent follows the codes).
+		inline std::uint32_t First(std::uint64_t a_base, const RuntimeFunction* a_piece)
+		{
+			constexpr std::uint8_t kChained = 0x4;
+			for (int depth = 0; depth < 32; ++depth) {
+				const auto info = reinterpret_cast<const std::uint8_t*>(a_base + a_piece->unwind);
+				if (!((info[0] >> 3) & kChained)) {
+					break;
+				}
+				a_piece = reinterpret_cast<const RuntimeFunction*>(info + 4 + ((info[2] + 1) & ~1) * 2);
+			}
+			return a_piece->begin;
+		}
+
 		inline std::span<const std::uint8_t> Body(std::uintptr_t a_function)
 		{
 			std::uint64_t base = 0;
@@ -36,7 +51,18 @@ namespace CallSite
 			if (!entry) {
 				return {};
 			}
-			return { reinterpret_cast<const std::uint8_t*>(base + entry->begin), entry->end - entry->begin };
+			// The compiler can describe one function in several adjoining pieces, each later one
+			// chained to the first. Without them the end of the function would be missed.
+			auto end = entry->end;
+			for (;;) {
+				std::uint64_t nextBase = 0;
+				const auto    next = RtlLookupFunctionEntry(base + end, &nextBase, nullptr);
+				if (!next || nextBase != base || next->begin != end || First(base, next) != entry->begin) {
+					break;
+				}
+				end = next->end;
+			}
+			return { reinterpret_cast<const std::uint8_t*>(base + entry->begin), end - entry->begin };
 		}
 
 		inline std::uintptr_t CallTarget(const std::uint8_t* a_at)

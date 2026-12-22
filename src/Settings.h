@@ -16,11 +16,11 @@ namespace Settings
 	inline bool clickToTrack{ true };
 	inline bool clickAgainToStop{ true };
 	inline bool overlappingMarkers{ true };
-	inline bool compassNames{ true };
+	inline bool compassNames{ false };
 	inline bool compassOtherQuests{ false };
 	inline int  compassOtherOpacity{ 45 };
-	inline int  nextQuestKey{ 0xDD };      // ]
-	inline int  previousQuestKey{ 0xDB };  // [
+	inline int  nextQuestKey{ 0 };
+	inline int  previousQuestKey{ 0 };
 	inline bool switchMessage{ true };
 	inline bool switchObjective{ true };
 
@@ -50,9 +50,11 @@ namespace Settings
 		"; Where markers overlap, list every quest there and let each click move to the next one\r\n"
 		"OverlappingMarkers=1\r\n"
 		"\r\n"
+		"; Everything below is off unless you turn it on, and not tested yet in the Game Pass version.\r\n"
+		"\r\n"
 		"[Compass]\r\n"
 		"; Show the quest's name next to the distance\r\n"
-		"QuestNames=1\r\n"
+		"QuestNames=0\r\n"
 		"; Also show your other quests, as faint markers\r\n"
 		"OtherQuests=0\r\n"
 		"; How visible those are, from 10 to 100\r\n"
@@ -61,8 +63,9 @@ namespace Settings
 		"[Keys]\r\n"
 		"; Switch the tracked quest while playing. Use a letter, a digit, F1 to F24,\r\n"
 		"; or one of [ ] ; ' , . / \\ - =   Leave empty for no key.\r\n"
-		"NextQuest=]\r\n"
-		"PreviousQuest=[\r\n"
+		"; The original mod uses ] for the next quest and [ for the previous one.\r\n"
+		"NextQuest=\r\n"
+		"PreviousQuest=\r\n"
 		"; Show the quest's name on the screen when you switch\r\n"
 		"ShowMessage=1\r\n"
 		"; Also show its objective there\r\n"
@@ -145,8 +148,8 @@ namespace Settings
 		toggle(L"Compass", L"QuestNames", compassNames);
 		toggle(L"Compass", L"OtherQuests", compassOtherQuests);
 		compassOtherOpacity = std::clamp(number(L"Compass", L"OtherQuestsOpacity", compassOtherOpacity), 10, 100);
-		nextQuestKey = key(L"NextQuest", L"]");
-		previousQuestKey = key(L"PreviousQuest", L"[");
+		nextQuestKey = key(L"NextQuest", L"");
+		previousQuestKey = key(L"PreviousQuest", L"");
 		toggle(L"Keys", L"ShowMessage", switchMessage);
 		toggle(L"Keys", L"MessageObjective", switchObjective);
 

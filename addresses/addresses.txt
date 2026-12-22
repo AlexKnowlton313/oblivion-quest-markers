@@ -46,27 +46,14 @@
 404981  fn  48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 81 EC 80 01 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 70 01 00 00 4C 8B E9 ?? ?? ?? ?? F9 BC 02 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B A8 B0 08 00 00 48 85 ED 0F 84 ?? ?? ?? ?? 48 8B 45 68 45 33 F6 4C 89 74 24 30
 # GetViewModel: a 5-byte getter; found from its call at ReceiveIcons+0x2A
 106040  rel@0x2B  48 89 5C 24 08 4C 89 44 24 18 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9 48 81 EC D0 00 00 00 4D 8B F8 8B DA E8 ?? ?? ?? ??
-#todo 405109   ShowMessage
 
 # --- the mod: compass
-#todo 409487   UpdateHud
-#todo 310431   ConvertMarkers
-#todo 310428   SetMarkers
-#todo 310429   SetMarkersAsync
-#todo 304573   ReceiveMarkers
-#todo 310430   Prepare
 
 # --- the mod: quest-switch message
-#todo 304281   Message Receive
-#todo 309753   Message Add
-#todo 310623   Message Present
-#todo 309931   Message StartTime
-#todo 241821   Message SetTimer
 
 # --- CommonLibOB64 (used by the mod's code paths)
 # PlayerCharacter singleton: the global loaded before setting forceQuestTargetUpdate (+0x343)
 1667589  rel@2  8B 05 ?? ?? ?? ?? C6 80 43 03 00 00 01 48 8B 0D ?? ?? ?? ?? E8
-#todo 406444   RE::InterfaceManager::GetInstance
 # FName(const char*, EFindName); the next-but-one function is Ctor2
 112049  fn  48 89 5C 24 10 56 48 83 EC 30 48 89 54 24 20 41 8B F0 4C 8B CA 48 8B D9 48 85 D2 0F 84 ?? ?? ?? ?? 48 C7 C0 FF FF FF FF
 # FName::ToString(FString&): text from the name pool, then '_' and the number if there is one
@@ -96,3 +83,32 @@
 115232  rel@0x19  49 89 73 18 48 8B 35 ?? ?? ?? ?? 49 89 7B 20 48 85 F6 0F 85 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 15
 # GUObjectArray: from a lea rcx; AddToRoot on the transient package reads its chunks at +0x10
 1479488  rel@0x18  30 80 3D ?? ?? ?? ?? 00 0F B6 D9 0F 29 74 24 20 0F 28 F1 74 1A 48 8D 0D ?? ?? ?? ?? C6 05
+
+# --- the mod: compass and quest keys
+# UpdateHud: uses "quest_%i" and Set_New_Compass_Icon_Markers_List; calls GetQuestTargets at +0x98C
+409487  fn  call@0x98D=406821  48 8B C4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 54 41 55 41 56 41 57 48 8D A8 28 FF FF FF 48 81 EC B0 01 00 00 0F 29 70 C8 0F 29 78 B8 44 0F 29 40 A8 44 0F 29 48 98 44 0F 29 50
+# ConvertMarkers(hud, from, to): empties the name of "quest_" and "player_target_" markers
+310431  fn  48 8B C4 48 89 78 20 55 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC D0 00 00 00 33 FF 4D 8B F8 89 7D 6F 44 8B F7 4C 8B 2A 4C 63 62 08 49 C1 E4 06 4D 03 E5 4D 3B EC 0F 84
+# SetMarkers, SetMarkersAsync: its two callers, on the interface's thread and on a worker
+310428  fn  call@0x2E=310431  48 89 5C 24 08 57 48 83 EC 30 8B 52 08 48 8B F9 48 81 C1 58 01 00 00 E8 ?? ?? ?? ?? 4C 8D 87 58 01 00 00 48 8B CF 48 8D 97 58 01 00 00 E8 ?? ?? ?? ??
+310429  fn  call@0xAB=310431  48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 40 48 8B F2 48 8B F9 48 8B D1 33 ED 48 8D 4C 24 50 48 89 6C 24 50 E8 ?? ?? ?? ?? 8D 4D 20 E8 ?? ?? ?? ?? 48 85 C0 74 22
+# Prepare(hud): sets up the two tick functions that call those
+310430  fn  48 89 74 24 18 57 48 83 EC 20 48 8B F9 33 D2 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B F0 48 85 C0 0F 84 ?? ?? ?? ?? 48 83 78 30 00 0F 84 ?? ?? ?? ?? 48 8B 87 B0 02 00 00 48 89 6C 24 38
+# ReceiveMarkers: the handler UpdateHud sends its markers to; calls Prepare at +0x7E
+304573  fn  call@0x7F=310430  48 85 D2 0F 84 ?? ?? ?? ?? 57 48 83 EC 20 48 8B FA 48 89 5C 24 30 E8 ?? ?? ?? ?? 48 8B D8 48 85 C0 74 23 E8 ?? ?? ?? ?? 48 8B 53 10 4C 8D 40 30 48 63 40 38
+# InterfaceManager::GetInstance(create, initial load): makes the 0x1E0-byte singleton
+406444  fn  40 53 48 83 EC 20 0F B6 DA 48 8B 05 ?? ?? ?? ?? 84 C9 74 3B 48 85 C0 75 36 B9 E0 01 00 00 E8 ?? ?? ?? ?? 48 89 44 24 40
+# ShowMessage(text, seconds, icon, sound): works out the time from the text's length when it's 0
+405109  fn  48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 0F 57 C0 0F 29 74 24 30 0F 2F C1 49 8B F9 49 8B F0 48 8B D9 0F 28 F1 72 4D 48 C7 C2 FF FF FF FF 90 48 FF C2 80 3C 11 00 75 F7
+
+# --- the mod: quest switch messages
+# Add(messages, notice): the queue is at +0x140, 0x30 bytes each
+309753  fn  48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 83 B9 48 01 00 00 00 48 8D B9 40 01 00 00 48 8B DA 75 07 E8 ?? ?? ?? ?? EB 1E 8B 47 08 45 33 C0 FF C8 48 98 48 8D 0C 40 48 C1 E1 04 48 03 0F
+# Present(messages, notice): copies it to +0x110 and tells the widget; Add calls it when the queue is empty
+310623  fn  48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 40 8B 2D ?? ?? ?? ?? 48 8D B9 10 01 00 00 48 8B F1 0F 29 74 24 30 F2 0F 10 35 ?? ?? ?? ?? 48 8B CF 45 33 C0 48 8B DA E8 ?? ?? ?? ??
+# Receive(text, seconds, icon): the Add_Notification_Handler end of ShowMessage; calls Add at +0x176
+304281  fn  call@0x177=309753  48 8B C4 56 57 41 56 48 81 EC D0 00 00 00 48 89 58 E0 49 8B F1 48 89 68 D8 4C 8B F2 4C 89 78 D0 0F 29 70 B8 0F 28 F2 E8 ?? ?? ?? ?? 4C 8B F8 48 85 C0
+# SetTimer(timers, handle, callback, seconds, loop, first)
+241821  fn  48 8B C4 55 53 41 54 41 56 48 8D 68 D8 48 81 EC 08 01 00 00 0F 29 70 B8 0F 29 78 A8 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 C0 4C 8B 12 0F 28 FB 49 8B D8 4C 8B E2 4C 8B F1
+# StartTime(messages): clears the time-over flag at +0x151 and starts the timer; calls SetTimer at +0xE8
+309931  fn  call@0xE9=241821  48 89 5C 24 18 55 48 8D 6C 24 A9 48 81 EC F0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 47 48 8B 05 ?? ?? ?? ?? 48 8B D9 48 8B 88 58 0A 00 00 48 8B 01 FF 90 88 01 00 00

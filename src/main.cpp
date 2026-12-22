@@ -567,7 +567,12 @@ namespace
 {
 	void InstallCompass()
 	{
-		constexpr std::string_view feature = "compass quest names";
+		// The keys are read in the compass's hook, so it's needed for them too.
+		if (!Settings::compassNames && !Settings::compassOtherQuests && !Settings::nextQuestKey && !Settings::previousQuestKey) {
+			REX::INFO("compass and quest keys are off; nothing changed there");
+			return;
+		}
+		constexpr std::string_view feature = "compass and quest keys";
 		if (!CallSite::Mapped(feature, { Compass::kUpdateHud, Compass::kConvertMarkers, Compass::kSetMarkers, Compass::kSetMarkersAsync,
 										   Compass::kReceiveMarkers, Compass::kPrepare, kGetQuestTargets, kBuildQuestTargets, kGetTargetRef,
 										   kSetActiveQuest, kShowMessage, kGetLogText, kConstructString, Objective::kTranslate,
@@ -579,7 +584,7 @@ namespace
 		auto set = CallSite::Call(Compass::kSetMarkers, Compass::kSetMarkersCall, Compass::kConvertMarkers);
 		auto setAsync = CallSite::Call(Compass::kSetMarkersAsync, Compass::kSetMarkersAsyncCall, Compass::kConvertMarkers);
 		if (!Found(hud) || !Found(set) || !Found(setAsync)) {
-			REX::ERROR("compass code differs; it will show distances without quest names");
+			REX::ERROR("compass code differs; quest names and quest keys are off");
 			return;
 		}
 		auto prepare = CallSite::Call(Compass::kReceiveMarkers, Compass::kPrepareCall, Compass::kPrepare);
@@ -592,7 +597,7 @@ namespace
 		hud.write_call<5>(HudTargets);
 		set.write_call<5>(Compass::ConvertMarkers);
 		setAsync.write_call<5>(Compass::ConvertMarkers);
-		REX::INFO("compass quest names installed");
+		REX::INFO("compass and quest key hooks installed");
 	}
 }
 
