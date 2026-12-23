@@ -1,3 +1,7 @@
+// Part of Oblivion Quest Markers (Game Pass port)
+// Copyright (C) 2026 AlexKnowlton313
+// GPL-3.0, with the exceptions in EXCEPTIONS; see LICENSE. Comes with no warranty.
+
 #include "addresses.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -37,6 +41,28 @@ namespace Addresses
 				}
 			}
 			return !a_out.empty();
+		}
+
+		// Above every ID CommonLibOB64 uses; a mistyped one would make the table enormous.
+		constexpr std::uint64_t kMaxId = 2'000'000;
+
+		// Whether a 32-bit displacement this far into the match is inside the pattern.
+		bool InPattern(const Entry& a_entry, std::int64_t a_at)
+		{
+			const auto size = static_cast<std::int64_t>(a_entry.pattern.size());
+			return a_at >= 0 && a_at <= size - 4;
+		}
+
+		// Reads the whole of a_text as a number (base 0 also takes 0x...). False if any of it isn't one.
+		bool ParseNumber(const std::string& a_text, int a_base, std::int64_t& a_out)
+		{
+			try {
+				std::size_t used = 0;
+				a_out = std::stoll(a_text, &used, a_base);
+				return used == a_text.size();
+			} catch (const std::exception&) {  // not a number, or too big
+				return false;
+			}
 		}
 
 		// Every position where the pattern matches, stopping after a_max.
@@ -115,7 +141,7 @@ namespace Addresses
 			entry.line = lineNumber;
 			entry.text = line;
 			std::string kind;
-			if (!(words >> entry.id >> kind)) {
+			if (!(words >> entry.id >> kind) || entry.id >= kMaxId) {
 				a_log(std::format("line {}: expected '<id> <kind> ...'", lineNumber));
 				ok = false;
 				continue;
@@ -128,11 +154,12 @@ namespace Addresses
 			while (words >> token) {
 				if (token.starts_with("call@")) {
 					const auto eq = token.find('=');
-					if (eq == std::string::npos) {
+					std::int64_t at = 0, id = 0;
+					if (eq == std::string::npos || !ParseNumber(token.substr(5, eq - 5), 0, at) || !ParseNumber(token.substr(eq + 1), 10, id)) {
 						good = false;
 						break;
 					}
-					entry.calls.emplace_back(std::stoll(token.substr(5, eq - 5), nullptr, 0), std::stoull(token.substr(eq + 1)));
+					entry.calls.emplace_back(at, static_cast<std::uint64_t>(id));
 				} else {
 					rest << token << ' ';
 				}
@@ -141,25 +168,28 @@ namespace Addresses
 			if (!good) {
 				// reported below
 			} else if (kind == "offset") {
-				std::string hex;
-				good = static_cast<bool>(wordsLeft >> hex);
+				std::string  hex;
+				std::int64_t fixed = 0;
+				good = wordsLeft >> hex && ParseNumber(hex, 16, fixed) && fixed > 0 && fixed <= UINT32_MAX;
 				if (good) {
-					entry.fixed = static_cast<std::uint32_t>(std::stoul(hex, nullptr, 16));
+					entry.fixed = static_cast<std::uint32_t>(fixed);
 				}
 				entry.kind = "offset";
 			} else if (kind == "fn" || kind.starts_with("fn+")) {
 				entry.kind = "fn";
-				entry.adjust = kind.size() > 3 ? std::stoll(kind.substr(3), nullptr, 0) : 0;
-				good = ParsePattern(wordsLeft, entry.pattern);
+				good = (kind == "fn" || ParseNumber(kind.substr(3), 0, entry.adjust)) && ParsePattern(wordsLeft, entry.pattern);
 			} else if (kind.starts_with("rel@")) {
 				entry.kind = "rel";
 				const auto spec = kind.substr(4);
 				const auto plus = spec.find('+');
-				entry.adjust = std::stoll(spec.substr(0, plus), nullptr, 0);
-				entry.trailing = plus == std::string::npos ? 0 : std::stoll(spec.substr(plus + 1), nullptr, 0);
-				good = ParsePattern(wordsLeft, entry.pattern) && entry.adjust >= 0 && entry.adjust + 4 <= static_cast<std::int64_t>(entry.pattern.size());
+				good = ParseNumber(spec.substr(0, plus), 0, entry.adjust) &&
+				       (plus == std::string::npos || ParseNumber(spec.substr(plus + 1), 0, entry.trailing)) &&
+				       ParsePattern(wordsLeft, entry.pattern) && InPattern(entry, entry.adjust);
 			} else {
 				good = false;
+			}
+			for (const auto& [at, id] : entry.calls) {
+				good = good && at >= 0;  // may be past the pattern's end
 			}
 			if (!good) {
 				a_log(std::format("line {}: can't read '{}'", lineNumber, line));
@@ -194,6 +224,10 @@ namespace Addresses
 		for (std::size_t i = 0; i < a_entries.size(); ++i) {
 			const auto& e = a_entries[i];
 			if (e.kind == "offset") {
+				if (e.fixed >= a_image.size) {
+					a_log(std::format("ID {} (line {}): offset is outside the executable; left out", e.id, e.line));
+					continue;
+				}
 				offsets[i] = e.fixed;
 				resolved[e.id] = e.fixed;
 				continue;
@@ -210,6 +244,9 @@ namespace Addresses
 				}
 				std::erase_if(found, [&](std::size_t a_found) {
 					const auto from = codeStart + a_found + static_cast<std::size_t>(at);
+					if (static_cast<std::size_t>(at) >= a_image.size || from + 4 > a_image.size) {
+						return true;
+					}
 					const auto displacement = *reinterpret_cast<const std::int32_t*>(a_image.base + from);
 					return static_cast<std::int64_t>(from) + 4 + displacement != static_cast<std::int64_t>(it->second);
 				});
@@ -249,12 +286,8 @@ namespace Addresses
 
 	bool WriteVersionLib(const std::filesystem::path& a_file, const std::uint16_t (&a_version)[4], const std::vector<Entry>& a_entries, const std::vector<std::uint32_t>& a_offsets)
 	{
-		std::uint64_t maxId = 0;
-		for (const auto& e : a_entries) {
-			maxId = std::max(maxId, e.id);
-		}
 		// Room for every ID CommonLibOB64 knows, so an unmapped one reads as 0, not past the end.
-		std::vector<std::uint32_t> table(std::max<std::uint64_t>(maxId + 1, 2'000'000), 0);
+		std::vector<std::uint32_t> table(kMaxId, 0);
 		for (std::size_t i = 0; i < a_entries.size(); ++i) {
 			if (a_offsets[i]) {
 				table[a_entries[i].id] = a_offsets[i];
@@ -277,6 +310,7 @@ namespace Addresses
 		put32(0);  // data format
 		put32(static_cast<std::uint32_t>(table.size()));
 		out.write(reinterpret_cast<const char*>(table.data()), static_cast<std::streamsize>(table.size() * 4));
-		return static_cast<bool>(out);
+		out.close();  // a full disk can show up only here
+		return !out.fail();
 	}
 }

@@ -1,3 +1,7 @@
+// Part of Oblivion Quest Markers (Game Pass port)
+// Copyright (C) 2026 AlexKnowlton313
+// GPL-3.0, with the exceptions in EXCEPTIONS; see LICENSE. Comes with no warranty.
+
 #pragma once
 
 // Address Library IDs resolved by byte patterns, so the table follows Game Pass updates.

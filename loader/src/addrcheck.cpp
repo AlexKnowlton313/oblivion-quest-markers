@@ -1,3 +1,7 @@
+// Part of Oblivion Quest Markers (Game Pass port)
+// Copyright (C) 2026 AlexKnowlton313
+// GPL-3.0, with the exceptions in EXCEPTIONS; see LICENSE. Comes with no warranty.
+
 // addrcheck <dump.exe> <addresses.txt>
 // Resolves addresses.txt against a dump of the game's executable (it needs to be
 // one with raw offsets equal to virtual ones) and prints where each ID lands, exactly as the

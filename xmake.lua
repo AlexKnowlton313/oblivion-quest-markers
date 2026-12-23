@@ -7,7 +7,8 @@ includes("lib/commonlibob64")
 
 -- set project constants
 set_project("ShowAllActiveQuestMarkersOnMap")
-set_version("0.9.4")
+-- the port's own version (dsound.dll takes it from here too); it's based on the original's 0.9.4
+set_version("0.1.0")
 set_license("GPL-3.0")
 set_languages("c++23")
 set_warnings("allextra")

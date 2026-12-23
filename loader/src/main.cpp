@@ -1,3 +1,7 @@
+// Part of Oblivion Quest Markers (Game Pass port)
+// Copyright (C) 2026 AlexKnowlton313
+// GPL-3.0, with the exceptions in EXCEPTIONS; see LICENSE. Comes with no warranty.
+
 // A minimal OBSE64-compatible plugin loader for the Game Pass (WinGDK) build of
 // Oblivion Remastered.
 //
@@ -339,19 +343,21 @@ namespace
 	}
 
 	// Rebuilds OBSE\Plugins\versionlib-<version>.bin from addresses.txt when the game or the
-	// patterns changed since the last time.
-	void BuildAddressLibrary(const fs::path& a_dir, const wchar_t* a_exe)
+	// patterns changed since the last time. False when there's no table for this exact game and
+	// these patterns: plugins mustn't load then, because CommonLibOB64 closes the game if there's
+	// no table, and an old one could send their hooks to the wrong places.
+	bool BuildAddressLibrary(const fs::path& a_dir, const wchar_t* a_exe)
 	{
 		const auto patterns = a_dir / L"addresses.txt";
 		std::error_code ec;
 		if (!fs::exists(patterns, ec)) {
-			Log("no addresses.txt; plugins will use whatever versionlib file is there");
-			return;
+			Log("no addresses.txt in the plugins folder");
+			return false;
 		}
 		std::uint16_t version[4]{};
 		if (!ProductVersion(a_exe, version)) {
-			Log("can't read the game's ProductVersion (error %lu); CommonLibOB64 plugins won't start", GetLastError());
-			return;
+			Log("can't read the game's ProductVersion (error %lu)", GetLastError());
+			return false;
 		}
 		const auto name = std::format(L"versionlib-{}-{}-{}-{}.bin", version[0], version[1], version[2], version[3]);
 		const auto table = a_dir / name;
@@ -368,7 +374,7 @@ namespace
 			std::string   last;
 			if (fs::exists(table, ec) && std::getline(in, last) && last == stamp) {
 				Log("%ls is up to date", name.c_str());
-				return;
+				return true;
 			}
 		}
 
@@ -381,26 +387,38 @@ namespace
 		for (const auto o : offsets) {
 			resolved += o ? 1 : 0;
 		}
-		if (!Addresses::WriteVersionLib(table, version, entries, offsets)) {
-			Log("couldn't write %ls", table.c_str());
-			return;
+		if (!resolved) {
+			Log("none of the %zu IDs in addresses.txt were found in this version of the game", entries.size());
+			return false;
+		}
+		// Write a new file and swap it in, so a failure never leaves half a table behind.
+		const auto fresh = fs::path(table).concat(L".new");
+		if (!Addresses::WriteVersionLib(fresh, version, entries, offsets)) {
+			Log("couldn't write %ls", fresh.c_str());
+			fs::remove(fresh, ec);
+			return false;
+		}
+		fs::rename(fresh, table, ec);
+		if (ec) {
+			Log("couldn't replace %ls (error %d)", table.c_str(), ec.value());
+			fs::remove(fresh, ec);
+			return false;
 		}
 		std::ofstream(stampFile) << stamp << '\n';
 		Log("wrote %ls: %zu of %zu IDs found in %llu ms", name.c_str(), resolved, entries.size(), GetTickCount64() - start);
+		return true;
 	}
 
 	// ---------------------------------------------------------------- loading
 
 	using Load_t = bool (*)(const OBSEInterface*);
 
-	void LoadPlugins()
+	void LoadPluginsUnguarded()
 	{
-		OpenLog();
-
 		wchar_t exe[MAX_PATH];
 		GetModuleFileNameW(nullptr, exe, MAX_PATH);
 		const auto dir = fs::path(exe).parent_path() / L"OBSE" / L"Plugins";
-		Log("OBSE64 mini loader for the Game Pass build; game %ls", exe);
+		Log("OBSE64 mini loader " LOADER_VERSION " for the Game Pass build; game %ls", exe);
 		Log("plugins folder %ls", dir.c_str());
 
 		std::error_code ec;
@@ -409,7 +427,10 @@ namespace
 			return;
 		}
 
-		BuildAddressLibrary(dir, exe);
+		if (!BuildAddressLibrary(dir, exe)) {
+			Log("no usable address table, so no plugins were loaded; the game runs without them");
+			return;
+		}
 
 		plugins.push_back({ "OBSE", nullptr, 0 });  // handle 0 is the loader itself
 		for (const auto& entry : fs::directory_iterator(dir, ec)) {
@@ -438,6 +459,19 @@ namespace
 		DispatchFromOBSE(kMessage_PostLoad);
 		DispatchFromOBSE(kMessage_PostPostLoad);
 		Log("done; %zu plugin(s)", plugins.size() - 1);
+	}
+
+	// An exception must not get out into the game's start-up code, which would close the game.
+	void LoadPlugins()
+	{
+		try {
+			OpenLog();
+			LoadPluginsUnguarded();
+		} catch (const std::exception& e) {
+			Log("stopped loading: %s", e.what());
+		} catch (...) {
+			Log("stopped loading: unknown error");
+		}
 	}
 
 	// ---------------------------------------------------------------- start-up hook

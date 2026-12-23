@@ -22,7 +22,7 @@ These are on in the original mod but off here. Turn them on in the [settings](#s
 
 ## How the port works
 - **Loader** (`loader/`, installed as `dsound.dll` next to the game): an OBSE64-compatible mini loader. It loads the plugins in `OBSE\Plugins` and gives them the parts of the OBSE64 interface that CommonLibOB64 uses. It writes a log to `Documents\My Games\Oblivion Remastered\OBSE\Logs\obse64_gdk_loader.log`.
-- **Address table from byte patterns** (`addresses/addresses.txt`): Game Pass updates the game on its own, so instead of a fixed Address Library file the loader finds each function by its byte pattern every time the game or the patterns change, and writes the table the plugin reads. If a pattern stops matching after an update, the log names the function and that feature stays off.
+- **Address table from byte patterns** (`addresses/addresses.txt`): Game Pass updates the game on its own, so instead of a fixed Address Library file the loader finds each function by its byte pattern every time the game or the patterns change, and writes the table the plugin reads. If a pattern stops matching after an update, the log names the function and that feature stays off. If no table can be made at all, the loader doesn't load the plugin and the game runs without it.
 - **Hook points found by searching** (`src/CallSite.h`): instead of fixed offsets from the Steam build, the plugin looks for each hooked call inside its function.
 
 Everything else is the original mod's code, kept as close to upstream as possible so its fixes (especially to the objectives) can be merged in.
@@ -33,11 +33,22 @@ Game Pass installs the game under a folder like `C:\XboxGames\The Elder Scrolls 
     WinGDK\dsound.dll
     WinGDK\OBSE\Plugins\ShowAllActiveQuestMarkersOnMap.dll
     WinGDK\OBSE\Plugins\addresses.txt
-    WinGDK\OBSE\Plugins\ShowAllActiveQuestMarkersOnMap\  (license and this README)
+    WinGDK\OBSE\Plugins\ShowAllActiveQuestMarkersOnMap\  (licenses and this README)
 
-Start the game normally from the Xbox app. To uninstall, delete those files.
+Start the game normally from the Xbox app.
+
+**To uninstall,** delete those files, and the ones the mod makes in `OBSE\Plugins`: `ShowAllActiveQuestMarkersOnMap.ini` (your settings) and the two whose names start with `versionlib-`. To turn the mod off for a while, just move `dsound.dll` somewhere else.
+
+**Other OBSE plugins aren't supported.** The loader only finds the game functions this mod needs, so another plugin in `OBSE\Plugins` will probably stop the game from starting.
 
 **Other mods:** this can't be installed alongside another mod that uses its own `dsound.dll`, because the game folder can only hold one. If there's already a `dsound.dll` there, don't overwrite it unless it's from an earlier version of this port. Mods that load through a different file, such as `version.dll` or `winmm.dll`, can be installed next to it.
+
+### After a game update, or if the game crashes
+Most changes in a game update only turn off the features they affect, but an update can still make the mod crash the game. If the game crashes or won't start, move `dsound.dll` out of the folder and try again. If it works without it, please [open an issue](https://github.com/AlexKnowlton313/oblivion-quest-markers/issues) with:
+
+- what you were doing when it happened
+- any other mods you have installed
+- `obse64_gdk_loader.log` and `ShowAllActiveQuestMarkersOnMap.log` from `Documents\My Games\Oblivion Remastered\OBSE\Logs` (in your OneDrive folder if it backs up your documents). Copy them before you start the game again, because each start replaces them. The first one includes the game's version.
 
 ## Settings
 Every feature can be turned on or off in `ShowAllActiveQuestMarkersOnMap.ini`, next to the plugin in `WinGDK\OBSE\Plugins`. Restart the game after changing it.
@@ -65,7 +76,7 @@ You need Windows, Git, Visual Studio 2022 Build Tools (C++), CMake and [XMake](h
 
     git clone --recurse-submodules https://github.com/AlexKnowlton313/oblivion-quest-markers
     cd oblivion-quest-markers
-    powershell -File tools\package.ps1
+    powershell -ExecutionPolicy Bypass -File tools\package.ps1
 
 That builds the loader and the plugin into `dist\WinGDK`. Add `-InstallTo "<path to the WinGDK folder>"` to copy them into the game.
 
@@ -92,4 +103,6 @@ The original mod's code and objectives were written with AI (Claude), and so was
 - [UESP](https://en.uesp.net/wiki/Oblivion:Oblivion), which SmcBoyardee used to check the details of a few quests.
 
 ## License
-GPL-3.0, with the exceptions in `EXCEPTIONS`, like the original.
+GPL-3.0, with the exceptions in `EXCEPTIONS`, like the original. The licenses of the libraries it includes are in `THIRD-PARTY-NOTICES.txt`.
+
+This is a modified version of SmcBoyardee's mod. AlexKnowlton313 has been changing it since December 21, 2026, starting from version 0.9.4; the commit history lists every change. The port has its own version numbers, starting at 0.1.0.
